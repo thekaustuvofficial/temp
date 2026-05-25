@@ -1,0 +1,373 @@
+================================================================
+PRACTICAL REFERENCE: OPA POLICIES & SNYK SECURITY
+================================================================
+Covers: Rego policy writing, OPA integration, Snyk CLI
+================================================================
+
+----------------------------------------------------------------
+1. OPA (OPEN POLICY AGENT) - POLICY FILES
+----------------------------------------------------------------
+
+WHAT IS REGO:
+  - OPA's policy language
+  - Declarative (describe WHAT, not HOW)
+  - Policies evaluate to true/false or data
+  - Every policy file starts with: package <name>
+
+BASIC REGO SYNTAX:
+  package <name>           # required namespace
+
+  import future.keywords   # optional: enables newer syntax
+
+  default allow = false    # deny by default
+
+  allow if {              # rule head + conditions
+    input.field == "value"
+    input.count > 5
+  }
+
+  # Multiple rules = OR logic (any rule that passes = allow)
+  allow if { input.role == "admin" }
+  allow if { input.role == "editor"; input.action == "read" }
+
+  # Semicolons inside a rule = AND logic
+
+----------------------------------------------------------------
+2. OPA POLICY - CI/CD GATE
+----------------------------------------------------------------
+
+# File: policy/ci.rego
+
+package ci
+
+default allow = false
+
+# Allow pushes to feature branches
+allow if {
+  startswith(input.branch, "feature/")
+  input.event == "push"
+}
+
+# Allow pushes to develop
+allow if {
+  input.branch == "develop"
+  input.event == "push"
+}
+
+# Allow PRs to main or develop
+allow if {
+  input.event == "pull_request"
+  allowed_target_branches[input.target_branch]
+}
+
+# Block direct push to main
+deny_reason := "Direct push to main is not allowed" if {
+  input.branch == "main"
+  input.event == "push"
+}
+
+# Set of allowed PR targets
+allowed_target_branches := {"main", "develop"}
+
+----------------------------------------------------------------
+3. OPA POLICY - KUBERNETES ADMISSION
+----------------------------------------------------------------
+
+# File: policy/k8s.rego
+# OPA as admission controller blocks bad K8s deployments
+
+package kubernetes.admission
+
+deny[msg] if {
+  input.request.kind.kind == "Pod"
+  container := input.request.object.spec.containers[_]
+  container.securityContext.runAsRoot == true
+  msg := sprintf("Container %v must not run as root", [container.name])
+}
+
+deny[msg] if {
+  input.request.kind.kind == "Pod"
+  container := input.request.object.spec.containers[_]
+  not container.resources.limits
+  msg := sprintf("Container %v must have resource limits", [container.name])
+}
+
+# Allow if no denials
+allow if {
+  count(deny) == 0
+}
+
+----------------------------------------------------------------
+4. OPA POLICY - SONARQUBE QUALITY GATE
+----------------------------------------------------------------
+
+# File: policy/quality.rego
+
+package quality
+
+default allow = false
+
+allow if {
+  input.sonarqube.quality_gate_status == "OK"
+  input.test_coverage >= 80
+  input.critical_issues == 0
+}
+
+block_reason["SonarQube quality gate failed"] if {
+  input.sonarqube.quality_gate_status != "OK"
+}
+
+block_reason["Test coverage below 80%"] if {
+  input.test_coverage < 80
+}
+
+block_reason["Critical security issues found"] if {
+  input.critical_issues > 0
+}
+
+----------------------------------------------------------------
+5. OPA POLICY - SECRETS PREVENTION
+----------------------------------------------------------------
+
+# File: policy/secrets.rego
+
+package secrets
+
+default allow = true
+
+# Deny if any file contains secret patterns
+deny[msg] if {
+  file := input.files[_]
+  contains(file.content, "password=")
+  msg := sprintf("Possible secret in file: %v", [file.name])
+}
+
+deny[msg] if {
+  file := input.files[_]
+  contains(file.content, "AKIA")   # AWS access key prefix
+  msg := sprintf("Possible AWS key in file: %v", [file.name])
+}
+
+allow if {
+  count(deny) == 0
+}
+
+----------------------------------------------------------------
+6. OPA CLI USAGE
+----------------------------------------------------------------
+
+# Install OPA
+curl -L -o opa https://openpolicyagent.org/downloads/latest/opa_linux_amd64
+chmod +x opa
+mv opa /usr/local/bin/
+
+# Check version
+opa version
+
+# Evaluate a policy
+opa eval \
+  -i input.json \
+  -d policy/ci.rego \
+  "data.ci.allow"
+
+# Input JSON example (input.json):
+{
+  "branch": "feature/login",
+  "event": "push",
+  "actor": "kaustuv",
+  "sonarqube": {
+    "quality_gate_status": "OK"
+  },
+  "test_coverage": 85,
+  "critical_issues": 0
+}
+
+# Run as HTTP server
+opa run --server policy/
+
+# Query the server
+curl -X POST http://localhost:8181/v1/data/ci/allow \
+  -H "Content-Type: application/json" \
+  -d '{"input": {"branch": "feature/login", "event": "push"}}'
+
+# Test policies
+opa test policy/ -v
+
+# Example test file: policy/ci_test.rego
+package ci_test
+import data.ci
+
+test_feature_branch_allowed if {
+  ci.allow with input as {
+    "branch": "feature/login",
+    "event": "push"
+  }
+}
+
+test_main_push_blocked if {
+  not ci.allow with input as {
+    "branch": "main",
+    "event": "push"
+  }
+}
+
+# Conftest (OPA for YAML/config validation)
+# Install: brew install conftest
+conftest test deployment.yaml --policy policy/k8s.rego
+conftest test docker-compose.yml
+
+----------------------------------------------------------------
+7. SNYK CLI - COMMANDS REFERENCE
+----------------------------------------------------------------
+
+# Install
+npm install -g snyk
+
+# Authenticate
+snyk auth
+snyk auth <API_TOKEN>
+
+# Scan dependencies (npm, pip, maven, etc.)
+snyk test
+snyk test --severity-threshold=high   # only show high+critical
+
+# Scan Docker image
+snyk container test nginx:alpine
+snyk container test myapp:latest --severity-threshold=medium
+
+# Scan Infrastructure as Code
+snyk iac test main.tf
+snyk iac test k8s/deployment.yaml
+snyk iac test .                        # scan all IaC files
+
+# Scan source code (SAST)
+snyk code test
+
+# Auto-fix where possible
+snyk fix
+
+# Monitor project (ongoing alerts)
+snyk monitor
+
+# Output as JSON
+snyk test --json > snyk-report.json
+
+# Output as HTML
+snyk test --html > snyk-report.html
+
+----------------------------------------------------------------
+8. SNYK PRE-COMMIT HOOK
+----------------------------------------------------------------
+
+# File: .git/hooks/pre-commit
+#!/bin/bash
+
+echo "Running Snyk security scan..."
+
+snyk test --severity-threshold=high
+SNYK_EXIT=$?
+
+if [ $SNYK_EXIT -ne 0 ]; then
+  echo ""
+  echo "Snyk found HIGH or CRITICAL vulnerabilities!"
+  echo "Please fix them before committing."
+  echo "Run 'snyk test' for details."
+  echo "Run 'snyk fix' for automatic fixes."
+  exit 1
+fi
+
+echo "Snyk scan passed. Proceeding with commit."
+exit 0
+
+# Make hook executable
+chmod +x .git/hooks/pre-commit
+
+# Using husky (Node.js projects) for shared hooks:
+# package.json:
+{
+  "husky": {
+    "hooks": {
+      "pre-commit": "snyk test --severity-threshold=high"
+    }
+  }
+}
+
+----------------------------------------------------------------
+9. COMBINED: SECURE CI PIPELINE (OPA + SONARQUBE + SNYK)
+----------------------------------------------------------------
+
+# GitHub Actions: .github/workflows/secure-pipeline.yml
+
+name: Secure DevOps Pipeline
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+    branches: [main, develop]
+
+jobs:
+
+  # GATE 1: OPA Policy Check
+  opa-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3
+      - name: Install OPA
+        run: |
+          curl -L -o opa https://openpolicyagent.org/downloads/latest/opa_linux_amd64
+          chmod +x opa
+      - name: Build input JSON
+        run: |
+          cat > input.json << EOF
+          {
+            "branch": "${{ github.ref_name }}",
+            "event": "${{ github.event_name }}"
+          }
+          EOF
+      - name: Run OPA policy check
+        run: ./opa eval -i input.json -d policy/ci.rego "data.ci.allow" | grep -q true
+
+  # GATE 2: Snyk Security Scan
+  snyk-scan:
+    needs: opa-check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3
+      - name: Run Snyk
+        uses: snyk/actions/node@master
+        env:
+          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
+        with:
+          args: --severity-threshold=high
+
+  # GATE 3: SonarQube Quality Gate
+  sonar-scan:
+    needs: snyk-scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3
+      - uses: SonarSource/sonarqube-scan-action@master
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
+      - uses: SonarSource/sonarqube-quality-gate-action@master
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+
+  # BUILD: Only if all gates pass
+  build:
+    needs: sonar-scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3
+      - run: docker build -t myapp:${{ github.sha }} .
+      - run: docker push myapp:${{ github.sha }}
+
+FLOW:
+  Push → OPA Gate → Snyk Scan → SonarQube → Build & Deploy
+  Any gate fails → pipeline stops, team notified.
+
+================================================================
+END: OPA POLICIES & SNYK SECURITY
+================================================================

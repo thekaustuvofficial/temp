@@ -1,0 +1,244 @@
+================================================================
+DEVOPS EXAM NOTES - TOPIC 3: AI-ASSISTED CODING & GITOPS
+================================================================
+
+----------------------------------------------------------------
+1. AI CODE ASSISTANTS
+----------------------------------------------------------------
+
+GITHUB COPILOT:
+  - Made by GitHub + OpenAI
+  - Integrated into VS Code, JetBrains, Neovim
+  - Trained on public GitHub code
+  - Suggests whole lines or blocks as you type
+  - Use: Tab to accept, Esc to reject
+  
+  Capabilities:
+    * Code completion (next line, whole function)
+    * Comment-to-code (write comment → generates code)
+    * Test generation
+    * Code explanation (ask in chat)
+    * Refactoring suggestions
+    * Multi-language support
+
+AMAZON CODEWHISPERER:
+  - Made by AWS
+  - Works inside VS Code, JetBrains, AWS Cloud9
+  - Especially strong for AWS SDK code
+  - Includes security scanning (finds vulnerabilities)
+  - Free tier available (unlike Copilot)
+  - Flags references to open-source code
+
+COMPARISON:
+  Feature            Copilot          CodeWhisperer
+  Made by            GitHub/OpenAI    AWS
+  Best for           General code     AWS integrations
+  Security scan      Limited          Built-in
+  Price              Paid             Free tier available
+  IDE support        Most IDEs        Major IDEs
+
+----------------------------------------------------------------
+2. AI-BASED CODE COMPLETION, DOCUMENTATION & REFACTORING
+----------------------------------------------------------------
+
+CODE COMPLETION:
+  - Inline suggestions as you type
+  - Context-aware (reads your file + open tabs)
+  - Better with descriptive variable/function names
+  - Better with comments explaining intent
+
+DOCUMENTATION:
+  - Generate docstrings from function signatures
+  - Explain what code does
+  - Generate README sections
+  - Example: Type function → Copilot writes JSDoc/docstring
+
+REFACTORING:
+  - Simplify complex logic
+  - Rename for clarity
+  - Extract method/function
+  - Convert between patterns
+  - Convert callback → async/await
+
+HOW TO GET BETTER SUGGESTIONS:
+  - Write clear comments before code
+  - Name functions/variables descriptively
+  - Have relevant files open in editor
+  - Break large prompts into smaller steps
+
+----------------------------------------------------------------
+3. SONARQUBE + AI FOR CODE QUALITY
+----------------------------------------------------------------
+
+SONARQUBE:
+  - Static code analysis tool
+  - Finds bugs, vulnerabilities, code smells
+  - Measures code coverage, duplication, complexity
+  - Runs as a server; integrates with CI/CD
+
+KEY CONCEPTS:
+  Quality Gate    = pass/fail threshold for code quality
+  Code Smell      = bad practice (not a bug, but messy)
+  Technical Debt  = time needed to fix all issues
+  Coverage        = % of code covered by tests
+  Duplications    = copy-pasted code blocks
+
+SONARQUBE METRICS:
+  Reliability   → bugs
+  Security      → vulnerabilities
+  Maintainability → code smells
+  Coverage      → test coverage %
+  Duplications  → repeated code %
+
+SONARQUBE + AI INTEGRATION:
+  - AI suggests fixes for detected issues
+  - Copilot can generate code that's SonarQube-compliant
+  - Some tools auto-fix warnings with AI patches
+  - AI can explain what a code smell means and how to fix it
+
+RUNNING SONAR SCAN (basic):
+  # Install sonar-scanner
+  sonar-scanner \
+    -Dsonar.projectKey=myproject \
+    -Dsonar.sources=. \
+    -Dsonar.host.url=http://localhost:9000 \
+    -Dsonar.login=mytoken
+
+CI INTEGRATION (GitHub Actions example):
+  - Add sonar-scanner step in workflow
+  - Set SONAR_TOKEN as secret
+  - Quality Gate result can block merge if failed
+
+----------------------------------------------------------------
+4. GITOPS
+----------------------------------------------------------------
+
+WHAT IS GITOPS:
+  - Git is the SINGLE SOURCE OF TRUTH for infrastructure
+  - Desired state of system = what's in Git repo
+  - Automated agent continuously reconciles actual state → desired state
+  - All changes happen via Git commits (no manual kubectl apply!)
+
+GITOPS PRINCIPLES:
+  1. Declarative  → describe desired state, not steps
+  2. Versioned    → all state in Git (audit trail, rollback)
+  3. Pulled       → agent in cluster pulls changes (not pushed in)
+  4. Reconciled   → agent continuously ensures actual = desired
+
+GITOPS vs TRADITIONAL CI/CD:
+  Traditional:
+    Code push → CI builds → CI deploys (push to cluster)
+  
+  GitOps:
+    Code push → CI builds image → updates manifest in Git
+    → GitOps operator detects change → pulls + applies
+
+TOOLS:
+  ArgoCD    → most popular GitOps operator for Kubernetes
+  Flux      → CNCF GitOps operator
+  Jenkins X → CI/CD with GitOps built-in
+
+ARGOCD BASICS:
+  - Watches a Git repo for Kubernetes manifest changes
+  - Compares desired (Git) vs actual (cluster) state
+  - Auto-syncs or alerts on drift
+  
+  Install ArgoCD:
+    kubectl create namespace argocd
+    kubectl apply -n argocd -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml
+  
+  Create Application (YAML):
+    apiVersion: argoproj.io/v1alpha1
+    kind: Application
+    metadata:
+      name: my-app
+    spec:
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: default
+      source:
+        repoURL: https://github.com/user/my-app-manifests
+        targetRevision: HEAD
+        path: k8s/
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+
+GITOPS PIPELINE (Sample App Deployment):
+  Step 1: Dev pushes code to app repo
+  Step 2: CI (GitHub Actions) runs tests + builds Docker image
+  Step 3: CI pushes image to registry (Docker Hub/ECR)
+  Step 4: CI updates image tag in manifest repo (separate repo)
+  Step 5: ArgoCD detects change in manifest repo
+  Step 6: ArgoCD applies new manifest to Kubernetes
+  Step 7: App updated without anyone touching the cluster directly
+
+MANIFEST REPO STRUCTURE (typical):
+  manifests/
+  ├── base/
+  │   ├── deployment.yaml
+  │   └── service.yaml
+  └── overlays/
+      ├── dev/
+      └── prod/
+
+BENEFITS OF GITOPS:
+  - Full audit trail (who changed what, when)
+  - Easy rollback (git revert)
+  - No direct cluster access needed by developers
+  - Drift detection (if someone manually changes cluster, ArgoCD reverts)
+  - Works great with Kubernetes
+
+----------------------------------------------------------------
+5. CI/CD PIPELINE BASICS (for Sample Q1)
+----------------------------------------------------------------
+
+CI/CD = Continuous Integration / Continuous Delivery (or Deployment)
+
+CI = automatically build + test on every code push
+CD = automatically deploy after successful CI
+
+PIPELINE STAGES (typical):
+  Source → Build → Test → Scan → Deploy → Monitor
+
+JENKINS PIPELINE (pipeline.xml concept):
+  - Job = unit of work in Jenkins
+  - Stage = logical phase (Build, Test, Deploy)
+  - Step = individual command/action
+
+PIPELINE TASKS FOR EXAM Q1:
+  # Run setup script
+  bash setup_pipeline.sh
+  cat setup_status.txt   # verify setup
+
+  # The pipeline.xml defines a Jenkins job
+  # Stage "Build-Code" clones repo and runs build command
+
+  # In Jenkins declarative pipeline syntax:
+  pipeline {
+    agent any
+    stages {
+      stage('Build-Code') {
+        steps {
+          git branch: 'develop', url: 'project_repo'
+          echo 'Build Successful'
+        }
+      }
+    }
+  }
+
+  # Trigger job and save logs
+  # After triggering:
+  sleep 10
+  # Redirect console output to build.log
+
+KEY CONCEPTS:
+  - Workspace = /home/ubuntu/workspace (all files here)
+  - pipeline.xml = Jenkins job config in XML format
+  - build.log = redirect console output here
+  - Wait 10 seconds before saving (job needs to run)
+
+================================================================
+END OF TOPIC 3
+================================================================

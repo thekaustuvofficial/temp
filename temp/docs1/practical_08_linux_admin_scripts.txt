@@ -1,0 +1,387 @@
+================================================================
+PRACTICAL REFERENCE: LINUX ADMIN SCRIPTS & COMMANDS
+================================================================
+Covers: user management, networking, cron, logs, package mgmt
+================================================================
+
+----------------------------------------------------------------
+1. USER & GROUP MANAGEMENT SCRIPTS
+----------------------------------------------------------------
+
+#!/bin/bash
+# Script: create_user.sh - Create user with group and home dir
+
+USERNAME=$1
+GROUPNAME=$2
+
+if [ -z "$USERNAME" ]; then
+  echo "Usage: $0 <username> [groupname]"
+  exit 1
+fi
+
+# Create group if provided and doesn't exist
+if [ -n "$GROUPNAME" ]; then
+  if ! getent group "$GROUPNAME" > /dev/null; then
+    groupadd "$GROUPNAME"
+    echo "Group $GROUPNAME created."
+  fi
+fi
+
+# Create user
+if getent passwd "$USERNAME" > /dev/null; then
+  echo "User $USERNAME already exists."
+  exit 1
+fi
+
+useradd -m -s /bin/bash "$USERNAME"
+
+# Add to group if provided
+if [ -n "$GROUPNAME" ]; then
+  usermod -aG "$GROUPNAME" "$USERNAME"
+fi
+
+# Set password
+echo "$USERNAME:TempPass@123" | chpasswd
+passwd --expire "$USERNAME"    # force password change on first login
+
+echo "User $USERNAME created successfully."
+
+# ── QUICK COMMANDS ────────────────────────────────────────────
+
+# Create user
+useradd -m -s /bin/bash devuser
+
+# Set password interactively
+passwd devuser
+
+# Add to sudo group (Ubuntu)
+usermod -aG sudo devuser
+
+# Add to multiple groups
+usermod -aG docker,sudo,developers devuser
+
+# List user's groups
+groups devuser
+id devuser
+
+# Switch user
+su - devuser
+
+# View all users
+cat /etc/passwd
+getent passwd
+
+# View all groups
+cat /etc/group
+getent group
+
+# Lock user account
+passwd -l devuser
+
+# Unlock user account
+passwd -u devuser
+
+# Delete user (keep home dir)
+userdel devuser
+
+# Delete user + home dir + mail spool
+userdel -r devuser
+
+----------------------------------------------------------------
+2. FILE PERMISSION SCRIPTS (EXAM READY)
+----------------------------------------------------------------
+
+#!/bin/bash
+# Script: setup_workspace_files.sh
+# Creates files in docs/ and images/ with correct permissions
+
+WORKSPACE="/home/ubuntu/workspace"
+DOCS="$WORKSPACE/docs"
+IMAGES="$WORKSPACE/images"
+
+# Create directories if not present
+mkdir -p "$DOCS" "$IMAGES"
+
+echo "Creating doc files..."
+for i in {1..15}; do
+  touch "$DOCS/doc$i.txt"
+done
+
+echo "Creating image files..."
+for i in {1..25}; do
+  touch "$IMAGES/img$i.txt"
+done
+
+echo "Setting docs permissions..."
+for i in {1..15}; do
+  if [ $((i % 3)) -eq 0 ]; then
+    chmod 716 "$DOCS/doc$i.txt"     # Selected: Owner=rwx, Group=x, Others=rw
+  else
+    chmod 604 "$DOCS/doc$i.txt"     # Not selected: Owner=rw, Group=-, Others=r
+  fi
+done
+
+echo "Setting images permissions..."
+for i in {1..25}; do
+  if [ $((i % 3)) -eq 0 ]; then
+    chmod 641 "$IMAGES/img$i.txt"   # Selected: Owner=rw, Group=r, Others=x
+  else
+    chmod 420 "$IMAGES/img$i.txt"   # Not selected: Owner=r, Group=w, Others=-
+  fi
+done
+
+echo "Done. Verifying..."
+ls -la "$DOCS/" | head -20
+ls -la "$IMAGES/" | head -10
+
+# ── VERIFY PERMISSIONS ────────────────────────────────────────
+# Check specific file
+stat -c "%a %n" /home/ubuntu/workspace/docs/doc3.txt
+# Should output: 716 doc3.txt
+
+# Check all at once
+find "$DOCS" -name "*.txt" -exec stat -c "%a %n" {} \;
+
+----------------------------------------------------------------
+3. NETWORKING COMMANDS & SCRIPTS
+----------------------------------------------------------------
+
+# ── VIEW NETWORK INFORMATION ──────────────────────────────────
+ip addr show                # all interfaces + IPs
+ip addr show eth0           # specific interface
+hostname -I                 # just the IP(s)
+ip route show               # routing table
+ip link show                # network interfaces
+
+# ── CONNECTIVITY TESTING ──────────────────────────────────────
+ping -c 4 google.com        # 4 pings then stop
+ping -c 1 192.168.1.1       # check gateway
+curl -I https://google.com  # HTTP headers only
+curl -o /dev/null -s -w "%{http_code}" http://localhost:3000   # get HTTP status code
+wget -q --spider http://localhost:3000   # check if URL is up
+
+# ── PORTS & CONNECTIONS ──────────────────────────────────────
+netstat -tuln               # listening ports (requires net-tools)
+ss -tuln                    # modern replacement for netstat
+ss -tlnp                    # with process names
+lsof -i :3000               # what's using port 3000
+fuser 3000/tcp              # PID using port 3000
+
+# ── DNS ──────────────────────────────────────────────────────
+nslookup google.com
+dig google.com
+dig google.com A            # A records only
+cat /etc/resolv.conf        # DNS server config
+cat /etc/hosts              # local hostname overrides
+
+# ── SSH ──────────────────────────────────────────────────────
+ssh user@192.168.1.10
+ssh -p 2222 user@host              # non-standard port
+ssh -i ~/.ssh/mykey.pem user@host  # with key file
+ssh -L 8080:localhost:3000 user@host  # local port forwarding
+
+scp file.txt user@host:/remote/path/     # copy file to remote
+scp user@host:/remote/file.txt ./        # copy from remote
+scp -r ./dir user@host:/remote/          # copy directory
+
+# ── FIREWALL (UFW - Ubuntu) ───────────────────────────────────
+ufw status
+ufw enable
+ufw disable
+ufw allow 22/tcp            # allow SSH
+ufw allow 80/tcp            # allow HTTP
+ufw allow 443/tcp           # allow HTTPS
+ufw allow from 192.168.1.0/24 to any port 5432  # allow subnet to postgres
+ufw deny 3306               # deny MySQL from outside
+ufw delete allow 80/tcp     # remove rule
+ufw status numbered         # numbered list for easier deletion
+
+# ── NETWORK MONITORING SCRIPT ────────────────────────────────
+#!/bin/bash
+echo "=== Network Status Report ==="
+echo "Hostname: $(hostname)"
+echo "IP Addresses:"
+ip addr show | grep "inet " | awk '{print $2}'
+echo ""
+echo "Listening Ports:"
+ss -tuln | grep LISTEN
+echo ""
+echo "Active Connections: $(ss -t | grep ESTAB | wc -l)"
+
+----------------------------------------------------------------
+4. PACKAGE MANAGEMENT
+----------------------------------------------------------------
+
+# ── APT (Ubuntu/Debian) ───────────────────────────────────────
+apt update                          # refresh package list
+apt upgrade                         # upgrade all packages
+apt upgrade -y                      # non-interactive
+apt install -y package-name         # install
+apt install -y nginx git curl wget  # multiple packages
+apt remove package-name             # remove (keep config)
+apt purge package-name              # remove + config
+apt autoremove                      # remove orphaned deps
+apt list --installed                # list installed
+apt search keyword                  # search packages
+apt show package-name               # package info
+dpkg -l                             # list with dpkg
+dpkg -l | grep nginx                # check specific package
+
+# Add third-party repo (example: NodeJS)
+curl -fsSL https://deb.nodesource.com/setup_18.x | bash -
+apt install -y nodejs
+
+# ── YUM (RHEL/CentOS 7) ──────────────────────────────────────
+yum update
+yum install -y httpd git
+yum remove httpd
+yum list installed
+yum search keyword
+yum info package-name
+yum clean all
+
+# ── DNF (RHEL/CentOS 8+, Fedora) ────────────────────────────
+dnf update
+dnf install -y nginx
+dnf remove nginx
+dnf list installed
+
+# ── RPM (package files) ──────────────────────────────────────
+rpm -ivh package.rpm        # install from file (-v verbose, -h progress)
+rpm -Uvh package.rpm        # upgrade (install if not present)
+rpm -e package-name         # remove
+rpm -qa                     # list all installed
+rpm -qa | grep httpd        # check specific
+rpm -qi package-name        # package info
+rpm -ql package-name        # list files in package
+rpm -qf /path/to/file       # which package owns this file
+
+----------------------------------------------------------------
+5. CRON JOBS (SCHEDULED TASKS)
+----------------------------------------------------------------
+
+# CRON FORMAT:
+# ┌─ minute (0-59)
+# │ ┌─ hour (0-23)
+# │ │ ┌─ day of month (1-31)
+# │ │ │ ┌─ month (1-12)
+# │ │ │ │ ┌─ day of week (0-7, 0 and 7 = Sunday)
+# │ │ │ │ │
+# * * * * * command
+
+# EDIT CRONTAB:
+crontab -e          # edit current user's crontab
+crontab -l          # list current user's crontab
+crontab -r          # remove crontab
+sudo crontab -e     # edit root's crontab
+
+# EXAMPLES:
+# Every minute
+* * * * * /scripts/check.sh
+
+# Every 5 minutes
+*/5 * * * * /scripts/heartbeat.sh
+
+# Every hour at minute 0
+0 * * * * /scripts/hourly.sh
+
+# Every day at 2:30 AM
+30 2 * * * /scripts/backup.sh >> /var/log/backup.log 2>&1
+
+# Every Monday at 9 AM
+0 9 * * 1 /scripts/weekly-report.sh
+
+# First day of every month at midnight
+0 0 1 * * /scripts/monthly-cleanup.sh
+
+# Every day at 6 AM and 6 PM
+0 6,18 * * * /scripts/twice-daily.sh
+
+# Weekdays only (Mon-Fri) at 9 AM
+0 9 * * 1-5 /scripts/workday.sh
+
+# SYSTEM-WIDE CRON (/etc/cron.d/):
+echo "0 2 * * * root /backup.sh" > /etc/cron.d/backup
+
+# SPECIAL STRINGS:
+@reboot     → run at startup
+@daily      → once a day (= 0 0 * * *)
+@weekly     → once a week (= 0 0 * * 0)
+@monthly    → once a month (= 0 0 1 * *)
+@hourly     → once an hour (= 0 * * * *)
+
+----------------------------------------------------------------
+6. LOG MANAGEMENT
+----------------------------------------------------------------
+
+# COMMON LOG LOCATIONS:
+/var/log/syslog          # general system logs (Ubuntu)
+/var/log/messages        # general system logs (RHEL)
+/var/log/auth.log        # authentication logs
+/var/log/nginx/          # nginx access + error logs
+/var/log/apache2/        # apache logs
+/var/log/journal/        # systemd journal
+
+# VIEW LOGS:
+cat /var/log/syslog
+tail -n 100 /var/log/syslog          # last 100 lines
+tail -f /var/log/nginx/access.log    # follow in real-time
+less /var/log/auth.log               # paginated view
+
+# JOURNALCTL (systemd):
+journalctl                           # all journal logs
+journalctl -u nginx                  # logs for nginx service
+journalctl -u nginx --since today    # today's logs
+journalctl -f                        # follow all logs
+journalctl -n 50                     # last 50 entries
+journalctl --since "2024-01-01" --until "2024-01-31"
+journalctl -p err                    # errors only
+
+# SEARCH LOGS:
+grep "ERROR" /var/log/app.log
+grep -i "fail" /var/log/auth.log     # case-insensitive
+grep -v "GET /health" /var/log/nginx/access.log  # exclude health checks
+grep "ERROR" /var/log/app.log | wc -l  # count errors
+
+# ROTATE LOGS (logrotate):
+cat /etc/logrotate.conf
+/etc/logrotate.d/nginx   # per-service config
+
+----------------------------------------------------------------
+7. ENVIRONMENT VARIABLES SCRIPT
+----------------------------------------------------------------
+
+#!/bin/bash
+# Script: setup_env.sh
+
+# Set variables for current session
+export APP_ENV=production
+export APP_PORT=3000
+export DB_HOST=localhost
+export DB_PORT=5432
+export DB_NAME=myapp_db
+
+# Add to ~/.bashrc for persistence (run once)
+cat >> ~/.bashrc << 'EOF'
+export APP_ENV=production
+export APP_PORT=3000
+export JAVA_HOME=/usr/lib/jvm/java-11-openjdk-amd64
+export PATH=$PATH:$JAVA_HOME/bin
+EOF
+
+# Reload
+source ~/.bashrc
+
+# Verify
+echo "APP_ENV=$APP_ENV"
+echo "JAVA_HOME=$JAVA_HOME"
+env | grep APP_
+
+# Load from .env file in script
+if [ -f .env ]; then
+  export $(grep -v '^#' .env | xargs)
+fi
+
+================================================================
+END: LINUX ADMIN SCRIPTS & COMMANDS
+================================================================

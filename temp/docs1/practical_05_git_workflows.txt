@@ -1,0 +1,334 @@
+================================================================
+PRACTICAL REFERENCE: GIT WORKFLOWS
+================================================================
+Covers: GitFlow, feature branching, squash, rebase, revert
+================================================================
+
+----------------------------------------------------------------
+1. GITFLOW - COMPLETE WORKFLOW
+----------------------------------------------------------------
+
+BRANCH STRUCTURE:
+  main      → production only. Tagged releases.
+  develop   → integration branch. All features merge here.
+  feature/* → new features. Branch from develop.
+  release/* → release prep. Branch from develop.
+  hotfix/*  → urgent prod fixes. Branch from main.
+
+SETUP GITFLOW:
+  git flow init   # interactive setup (needs git-flow installed)
+  # OR do it manually:
+
+FEATURE DEVELOPMENT:
+  # Start feature
+  git checkout develop
+  git pull origin develop
+  git checkout -b feature/user-auth
+
+  # Work on feature
+  git add .
+  git commit -m "Add JWT token generation"
+  git commit -m "Add login endpoint"
+  git commit -m "Add logout endpoint"
+
+  # Finish feature
+  git checkout develop
+  git merge --no-ff feature/user-auth -m "Merge feature/user-auth"
+  git branch -d feature/user-auth
+  git push origin develop
+
+RELEASE:
+  # Start release
+  git checkout develop
+  git checkout -b release/1.2.0
+
+  # Bump version, fix docs, final polish
+  echo "1.2.0" > VERSION
+  git commit -am "Bump version to 1.2.0"
+
+  # Finish release
+  git checkout main
+  git merge --no-ff release/1.2.0
+  git tag -a v1.2.0 -m "Version 1.2.0"
+  git checkout develop
+  git merge --no-ff release/1.2.0
+  git branch -d release/1.2.0
+  git push origin main develop --tags
+
+HOTFIX:
+  # Critical bug in production
+  git checkout main
+  git checkout -b hotfix/fix-login-crash
+
+  # Fix the bug
+  git commit -am "Fix null pointer in login handler"
+
+  # Merge back to BOTH main AND develop
+  git checkout main
+  git merge --no-ff hotfix/fix-login-crash
+  git tag -a v1.2.1 -m "Hotfix 1.2.1"
+  git checkout develop
+  git merge --no-ff hotfix/fix-login-crash
+  git branch -d hotfix/fix-login-crash
+  git push origin main develop --tags
+
+----------------------------------------------------------------
+2. TRUNK-BASED DEVELOPMENT WORKFLOW
+----------------------------------------------------------------
+
+# Everyone works on short-lived branches (<1-2 days)
+# or directly on main with feature flags
+
+git checkout main
+git pull origin main
+
+# Create very short-lived branch
+git checkout -b feat/add-search-bar
+
+# Make ONE focused change
+git add SearchBar.js
+git commit -m "Add search bar component behind feature flag"
+
+# Push immediately
+git push origin feat/add-search-bar
+
+# Open PR, get reviewed, merge SAME DAY
+# PR → squash merge into main → delete branch
+
+# Feature flag in code:
+if (featureFlags.searchBar) {
+  return <SearchBar />;
+}
+
+----------------------------------------------------------------
+3. FEATURE BRANCHING - STANDARD WORKFLOW
+----------------------------------------------------------------
+
+# Start
+git checkout main
+git pull origin main
+git checkout -b feature/payment-integration
+
+# Develop
+git add PaymentService.js
+git commit -m "Add Stripe service wrapper"
+
+git add PaymentController.js
+git commit -m "Add payment endpoints"
+
+git add tests/payment.test.js
+git commit -m "Add payment unit tests"
+
+# Sync with main (avoid big divergence)
+git fetch origin
+git rebase origin/main     # or: git merge origin/main
+
+# Push and open PR
+git push origin feature/payment-integration
+# → Open PR on GitHub
+
+# After PR approved + merged:
+git checkout main
+git pull origin main
+git branch -d feature/payment-integration
+
+----------------------------------------------------------------
+4. INTERACTIVE REBASE (SQUASH)
+----------------------------------------------------------------
+
+# View last N commits
+git log --oneline -5
+# abc1234 Fix typo in README
+# def5678 Update README examples
+# ghi9012 Add project documentation
+# jkl3456 Initial commit
+
+# Squash last 3 commits into 1
+git rebase -i HEAD~3
+
+# Editor opens:
+# pick ghi9012 Add project documentation    ← keep this one
+# squash def5678 Update README examples     ← merge into previous
+# squash abc1234 Fix typo in README         ← merge into previous
+
+# Change 'pick' to 'squash' (or 's') for commits to merge
+# Save and close editor
+# Next editor: write combined commit message
+# Save and close
+
+# Result: one clean commit instead of 3
+
+# SQUASH NON-CONTIGUOUS COMMITS (reorder in editor):
+# Original order: Commit A, Commit B, Commit C
+# Want to squash A + C:
+# In rebase editor, REORDER to: A, C, B
+# Then squash C into A → result: "AC merged", B
+
+# EXAM Q3 SQUASH (Commit1 + Commit3, skip Commit2):
+git rebase -i HEAD~3
+# Editor:
+#   pick <hash1> Add project docs
+#   squash <hash3> Improve documentation examples
+#   pick <hash2> Add temporary configuration
+# → Message: "Documentation updates"
+
+----------------------------------------------------------------
+5. GIT REVERT (SAFE UNDO)
+----------------------------------------------------------------
+
+# Revert last commit
+git revert HEAD
+# Creates new commit: "Revert <original message>"
+
+# Revert specific commit by hash
+git revert abc1234
+git revert abc1234 --no-edit    # use default message, no editor
+
+# Revert a merge commit (needs -m flag)
+git revert -m 1 <merge-commit-hash>
+
+# Revert multiple commits (creates one revert per commit)
+git revert HEAD~3..HEAD
+
+# Revert without auto-committing
+git revert --no-commit abc1234
+git commit -m "Revert: remove broken feature"
+
+# REVERT vs RESET:
+# revert → NEW commit that undoes. Safe for shared branches.
+# reset  → MOVES HEAD. Rewrites history. Dangerous on shared branches.
+
+----------------------------------------------------------------
+6. GIT RESET (LOCAL UNDO)
+----------------------------------------------------------------
+
+# Undo last commit, keep changes STAGED
+git reset --soft HEAD~1
+
+# Undo last commit, keep changes UNSTAGED (default)
+git reset HEAD~1
+git reset --mixed HEAD~1    # same as above
+
+# Undo last commit, DISCARD all changes (destructive!)
+git reset --hard HEAD~1
+
+# Unstage a file (don't undo changes)
+git restore --staged file.txt
+
+# Discard working directory changes
+git restore file.txt
+
+# Reset to match remote (nuclear option)
+git fetch origin
+git reset --hard origin/main
+
+----------------------------------------------------------------
+7. RESOLVING MERGE CONFLICTS
+----------------------------------------------------------------
+
+# Scenario: merging feature branch → develop causes conflict
+
+git checkout develop
+git merge feature/user-auth
+# AUTO-MERGING FAILED
+# CONFLICT (content): Merge conflict in app.js
+
+# Open conflicted file. Look for:
+<<<<<<< HEAD
+  const timeout = 3000;   ← your version (develop)
+=======
+  const timeout = 5000;   ← incoming version (feature branch)
+>>>>>>> feature/user-auth
+
+# RESOLVE: Delete conflict markers, keep correct version:
+  const timeout = 5000;   ← choose one (or combine)
+
+# Mark resolved
+git add app.js
+git commit   # completes merge
+# or: git commit -m "Merge feature/user-auth, resolve timeout conflict"
+
+# Abort merge if too complex
+git merge --abort
+
+# Use merge tool
+git mergetool    # opens configured visual merge tool
+
+----------------------------------------------------------------
+8. PULL REQUEST LIFECYCLE (GitHub)
+----------------------------------------------------------------
+
+CREATING A PR:
+  1. Push branch: git push origin feature/my-feature
+  2. GitHub: "Compare & pull request" button appears
+  3. Fill: title, description, reviewers, labels, milestone
+  4. Submit PR
+
+PR REVIEW STATES:
+  Comment           → feedback, no approval
+  Request changes   → must fix before merge
+  Approve           → ready to merge
+
+PR CHECKS (automated):
+  CI tests      → must pass
+  Code coverage → must meet threshold
+  SonarQube     → quality gate must pass
+  OPA policy    → policy check must pass
+
+MERGE OPTIONS:
+  "Create a merge commit"  → preserves all commits + merge commit
+  "Squash and merge"       → all PR commits → 1 commit on main
+  "Rebase and merge"       → replays commits linearly, no merge commit
+
+AFTER MERGE:
+  - Delete feature branch (GitHub button)
+  - Pull latest: git checkout main && git pull origin main
+
+----------------------------------------------------------------
+9. .GITIGNORE TEMPLATES
+----------------------------------------------------------------
+
+# Node.js
+node_modules/
+npm-debug.log
+.env
+.env.local
+dist/
+build/
+.DS_Store
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.env
+venv/
+.venv/
+*.egg-info/
+
+# Java
+target/
+*.class
+*.jar
+.classpath
+.project
+
+# General DevOps
+*.log
+*.tmp
+secrets/
+.env*
+!.env.example
+*.pem
+*.key
+.terraform/
+terraform.tfstate
+
+# IDE
+.idea/
+.vscode/
+*.swp
+
+================================================================
+END: GIT WORKFLOWS
+================================================================

@@ -1,0 +1,90 @@
+Sample Question 1: [CI/CD] Build Automation
+--------------------------------------------------
+Task 1: Setup Build Environment
+cd /home/ubuntu/workspace
+chmod +x setup_pipeline.sh
+./setup_pipeline.sh
+cat setup_status.txt
+
+Task 2 & 3: Configure Pipeline Job & Add Stage
+Edit pipeline.xml (e.g., using nano pipeline.xml) and add the Build-Code stage:
+stage('Build-Code') {
+    steps {
+        git branch: 'develop', url: 'project_repo'
+        sh 'echo "Build Successful"'
+    }
+}
+
+Task 4: Run Job
+Execute your trigger command and redirect output:
+your_trigger_command_here > build.log &
+sleep 10
+
+
+Sample Question 2: [Linux] Bulk File Creation and Permissions
+--------------------------------------------------
+Run the following bash script:
+
+cd /home/ubuntu/workspace
+
+# 1. Process docs folder
+cd docs
+for i in {1..15}; do
+    touch "doc${i}.txt"
+    if (( i % 3 == 0 )); then
+        chmod 716 "doc${i}.txt"
+    else
+        chmod 604 "doc${i}.txt"
+    fi
+done
+
+# 2. Process images folder
+cd ../images
+for i in {1..25}; do
+    touch "img${i}.txt"
+    if (( i % 3 == 0 )); then
+        chmod 641 "img${i}.txt"
+    else
+        chmod 420 "img${i}.txt"
+    fi
+done
+
+
+Sample Question 3: [Git] Commit Cleanup and Branch Management
+--------------------------------------------------
+Task 1: Create Branch
+git checkout main
+git checkout -b release-cleanup
+
+Task 2: Create Three Commits
+# Commit 1
+echo "Added documentation" >> README.md
+git add README.md
+git commit -m "Add project docs"
+
+# Commit 2
+echo "Temporary configs" > config.txt
+git add config.txt
+git commit -m "Add temporary configuration"
+
+# Commit 3
+echo "Updated examples" >> README.md
+git add README.md
+git commit -m "Improve documentation examples"
+
+Task 3: Squash Commits (1 + 3)
+git rebase -i HEAD~3
+
+In the interactive rebase editor, reorder and squash:
+pick 1a2b3c Add project docs
+squash 7g8h9i Improve documentation examples
+pick 4d5e6f Add temporary configuration
+
+Save, then set the new commit message:
+Documentation updates
+
+Task 4: Revert Commit
+git revert HEAD --no-edit
+
+Task 5: Verify Git History
+git log --oneline

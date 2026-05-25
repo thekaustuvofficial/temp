@@ -1,0 +1,342 @@
+================================================================
+DEVOPS EXAM NOTES - TOPIC 4: SECURITY, COMPLIANCE & ANALYTICS
+================================================================
+
+----------------------------------------------------------------
+1. POLICY-AS-CODE USING OPA (Open Policy Agent)
+----------------------------------------------------------------
+
+WHAT IS OPA:
+  - Open-source policy engine by CNCF
+  - Enforces policies across your stack (Kubernetes, APIs, CI/CD)
+  - Policies written in Rego language
+  - Decouples policy from application code
+  - Input → OPA → Allow / Deny decision
+
+POLICY-AS-CODE concept:
+  - Traditional: policies in Word docs, enforced manually
+  - Policy-as-Code: policies are code → version-controlled,
+    testable, automated enforcement
+  - Same benefits as Infrastructure-as-Code
+
+HOW OPA WORKS:
+  1. You define policy in Rego
+  2. OPA receives a query + input data (JSON)
+  3. OPA evaluates policy against input
+  4. Returns: allow/deny or custom data
+
+REGO LANGUAGE BASICS:
+  package authz
+
+  # Default deny
+  default allow = false
+
+  # Allow if user is admin
+  allow {
+    input.user.role == "admin"
+  }
+
+  # Allow if user owns the resource
+  allow {
+    input.user.id == input.resource.owner_id
+  }
+
+RUNNING OPA:
+  # Install OPA
+  curl -L -o opa https://openpolicyagent.org/downloads/latest/opa_linux_amd64
+  chmod 755 opa
+
+  # Evaluate policy
+  opa eval -i input.json -d policy.rego "data.authz.allow"
+
+  # Run OPA as server
+  opa run --server policy.rego
+
+  # Query server
+  curl -X POST http://localhost:8181/v1/data/authz/allow \
+    -d '{"input": {"user": {"role": "admin"}}}'
+
+OPA USE CASES IN DEVOPS:
+  1. Kubernetes admission control (who can deploy what)
+  2. CI/CD gate (only allow merge if policy passes)
+  3. API authorization
+  4. Terraform plan evaluation (prevent bad infra changes)
+  5. Git policy enforcement
+
+OPA + CI PIPELINE (Exam Topic):
+  - CI trigger runs OPA check before building
+  - If policy fails → pipeline stops, no build
+  - Example: enforce commit message format, branch naming,
+    required reviewers, SonarQube quality gate must pass
+
+EXAMPLE: OPA policy to require SonarQube pass:
+  package ci
+
+  default allow = false
+
+  allow {
+    input.sonarqube.quality_gate == "PASSED"
+    input.branch != "main"    # not direct push to main
+  }
+
+CONFTEST (OPA for config files):
+  - Uses OPA policies to validate config files
+  - Works on Dockerfile, Kubernetes YAML, Terraform, etc.
+  
+  conftest test deployment.yaml --policy policy.rego
+
+----------------------------------------------------------------
+2. SNYK AI FOR PRE-COMMIT SECURITY SCANS
+----------------------------------------------------------------
+
+WHAT IS SNYK:
+  - Developer security platform
+  - Scans for vulnerabilities in:
+    * Open-source dependencies (npm, pip, maven...)
+    * Container images (Docker)
+    * Infrastructure-as-Code (Terraform, Kubernetes YAML)
+    * Source code (SAST)
+  - AI-powered fix suggestions
+
+SNYK AI FEATURES:
+  - DeepCode AI: analyzes code semantics, not just patterns
+  - Suggests code fixes for vulnerabilities
+  - Prioritizes issues by exploitability (not just severity)
+  - Learns from millions of open-source fixes
+
+PRE-COMMIT SCANNING:
+  - Snyk runs BEFORE code is committed
+  - Catches vulnerabilities at developer's machine
+  - Integrates with Git hooks
+
+SNYK CLI BASICS:
+  npm install -g snyk       # install
+  snyk auth                 # authenticate
+  snyk test                 # scan dependencies
+  snyk test --docker myimage:latest   # scan Docker image
+  snyk iac test main.tf     # scan Terraform
+  snyk monitor              # continuous monitoring
+  snyk fix                  # auto-fix where possible
+
+GIT HOOK INTEGRATION:
+  # .git/hooks/pre-commit
+  #!/bin/bash
+  snyk test
+  if [ $? -ne 0 ]; then
+    echo "Snyk found vulnerabilities. Commit blocked."
+    exit 1
+  fi
+
+SNYK + GITHUB:
+  - Install Snyk GitHub App
+  - Every PR gets scanned automatically
+  - Results shown as PR checks
+  - Can block merge if high-severity found
+
+VULNERABILITY SEVERITY LEVELS:
+  Critical → immediate action needed, likely exploitable
+  High     → serious, fix soon
+  Medium   → fix in sprint
+  Low      → fix when convenient
+  
+  CVSS score: 0-10 (Common Vulnerability Scoring System)
+
+----------------------------------------------------------------
+3. SECRETS MANAGEMENT & SECURE GIT WORKFLOWS
+----------------------------------------------------------------
+
+WHAT ARE SECRETS:
+  - API keys, passwords, tokens, certificates, private keys
+  - Should NEVER be committed to Git
+  - Even in private repos — history is forever
+
+SECRETS IN GIT = BIG PROBLEM:
+  - If pushed, rotate immediately
+  - git log shows it forever
+  - git filter-branch / BFG Repo Cleaner to scrub history
+  - GitHub Secret Scanning alerts you automatically
+
+SECRETS MANAGEMENT TOOLS:
+  HashiCorp Vault:
+    - Store, access, and rotate secrets centrally
+    - Dynamic secrets (short-lived, auto-expire)
+    - Audit log of all secret access
+    - vault kv put secret/app DB_PASS=mypass
+    - vault kv get secret/app
+
+  AWS Secrets Manager:
+    - Managed service for secrets on AWS
+    - Auto-rotation for RDS passwords
+    - IAM-based access control
+  
+  GitHub Secrets:
+    - Store secrets for use in GitHub Actions
+    - Settings → Secrets → Actions → New Secret
+    - Access in workflow: ${{ secrets.MY_SECRET }}
+
+  dotenv files (.env):
+    - Local development only
+    - ALWAYS add .env to .gitignore
+    - Use .env.example with placeholder values
+
+SECURE GIT WORKFLOW:
+  1. Never commit secrets → use env vars or secret manager
+  2. Add .gitignore → exclude .env, *.key, config/secrets.*
+  3. Pre-commit hooks → scan for secrets (git-secrets, truffleHog)
+  4. Signed commits (GPG) → verify author identity
+  5. Branch protection → no direct push to main
+  6. Least privilege → only necessary repo access
+
+GIT-SECRETS TOOL:
+  git secrets --install          # install hooks
+  git secrets --register-aws     # add AWS pattern rules
+  git secrets --scan             # scan for secrets now
+
+TRUFFLEHOG:
+  trufflehog git https://github.com/user/repo
+  # Scans entire git history for secrets
+
+.GITIGNORE EXAMPLE:
+  .env
+  .env.local
+  *.pem
+  *.key
+  secrets/
+  config/database.yml
+  node_modules/
+  __pycache__/
+
+SIGNED COMMITS (GPG):
+  gpg --gen-key
+  git config --global user.signingkey <KEYID>
+  git config --global commit.gpgsign true
+  git commit -S -m "Signed commit"
+
+----------------------------------------------------------------
+4. DEVEX (DEVELOPER EXPERIENCE) ANALYTICS
+----------------------------------------------------------------
+
+WHAT IS DEVEX:
+  - Measures how productive and happy developers are
+  - Focus: reduce friction in development workflows
+  - Better DevEx → faster delivery → better products
+
+KEY DEVEX METRICS:
+
+  DORA METRICS (most important - memorize these):
+    1. Deployment Frequency
+       → How often you deploy to production
+       → Elite: multiple times/day
+    
+    2. Lead Time for Changes
+       → Time from commit → running in production
+       → Elite: < 1 hour
+    
+    3. Mean Time to Restore (MTTR)
+       → Time to recover from failure
+       → Elite: < 1 hour
+    
+    4. Change Failure Rate
+       → % of deployments causing incidents
+       → Elite: 0-15%
+
+  SPACE FRAMEWORK:
+    S - Satisfaction & wellbeing
+    P - Performance (outcomes, not just output)
+    A - Activity (commits, PRs, deployments)
+    C - Communication & collaboration
+    E - Efficiency & flow
+
+OTHER METRICS:
+  - PR cycle time (PR open → merged)
+  - Code review turnaround time
+  - Build duration
+  - Test flakiness rate
+  - Incident count per sprint
+  - Onboarding time (new dev to first PR merged)
+
+TOOLS FOR DEVEX ANALYTICS:
+  LinearB     → Git analytics, DORA metrics
+  Swarmia     → Team metrics, GitHub integration
+  Jellyfish   → Engineering analytics
+  GitHub Insights → Built-in PR/commit metrics
+  GitLab Analytics → CI/CD analytics built-in
+
+HOW TO USE ANALYTICS:
+  - Don't use metrics to judge individual performance
+  - Use to find bottlenecks in the system
+  - "Why is lead time high?" → find slow CI? Long review waits?
+  - Regular retrospectives using data
+
+----------------------------------------------------------------
+5. SECURE CI TRIGGER WITH OPA + SONARQUBE (Practical)
+----------------------------------------------------------------
+
+ARCHITECTURE:
+  Developer pushes code
+    → CI trigger fires
+    → OPA checks policy (is this branch allowed? does PR have approvals?)
+    → If OPA allows → SonarQube scan runs
+    → If Quality Gate PASSED → build + deploy proceeds
+    → If either fails → pipeline blocked + notification sent
+
+GITHUB ACTIONS EXAMPLE:
+  name: Secure CI Pipeline
+  on: [push, pull_request]
+  
+  jobs:
+    policy-check:
+      runs-on: ubuntu-latest
+      steps:
+        - uses: actions/checkout@v3
+        - name: OPA Policy Check
+          run: |
+            curl -L -o opa https://openpolicyagent.org/downloads/latest/opa_linux_amd64
+            chmod +x opa
+            echo '{"branch": "${{ github.ref_name }}", "event": "${{ github.event_name }}"}' > input.json
+            ./opa eval -i input.json -d policy.rego "data.ci.allow" | grep true
+
+    sonarqube-scan:
+      needs: policy-check
+      runs-on: ubuntu-latest
+      steps:
+        - uses: actions/checkout@v3
+        - name: SonarQube Scan
+          uses: sonarqube-quality-gate-action@master
+          env:
+            SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+            SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
+
+    build-deploy:
+      needs: sonarqube-scan
+      runs-on: ubuntu-latest
+      steps:
+        - name: Build
+          run: docker build -t myapp .
+        - name: Deploy
+          run: kubectl apply -f k8s/
+
+OPA POLICY FOR CI:
+  package ci
+
+  default allow = false
+
+  # Allow feature branches on push
+  allow {
+    startswith(input.branch, "feature/")
+    input.event == "push"
+  }
+
+  # Allow PRs to develop/main
+  allow {
+    input.event == "pull_request"
+    input.branch == "develop"
+  }
+
+FLOW SUMMARY:
+  Code Push → OPA Policy Gate → SonarQube Quality Gate → Build → Deploy
+  (fail at any gate = pipeline stops, team notified)
+
+================================================================
+END OF TOPIC 4
+================================================================

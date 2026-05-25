@@ -1,0 +1,220 @@
+================================================================
+DEVOPS EXAM NOTES - TOPIC 1: LINUX BASICS & ADMINISTRATION
+================================================================
+
+----------------------------------------------------------------
+1. WHAT IS LINUX & WHY IT MATTERS IN DEVOPS
+----------------------------------------------------------------
+- Linux = open-source Unix-like OS; kernel manages hardware resources
+- DevOps uses Linux because:
+  * Servers worldwide run Linux (AWS EC2, GCP, Azure default = Linux)
+  * CLI-first → easy to automate with scripts
+  * Free, stable, secure, highly customizable
+  * Docker, Kubernetes, Jenkins all run natively on Linux
+
+----------------------------------------------------------------
+2. LINUX BASIC COMMAND UTILITIES (Must-Know)
+----------------------------------------------------------------
+
+NAVIGATION
+  pwd               → print current directory
+  ls -la            → list files (l=long format, a=hidden files)
+  cd /path          → change directory
+  cd ~              → go to home directory
+  cd ..             → go up one level
+
+FILE OPERATIONS
+  touch file.txt        → create empty file
+  mkdir -p dir/sub      → create directory (-p = create parents)
+  cp src dest           → copy file
+  cp -r src/ dest/      → copy directory recursively
+  mv src dest           → move or rename
+  rm file               → delete file
+  rm -rf dir/           → delete directory forcefully (CAREFUL)
+  cat file.txt          → display file content
+  less file.txt         → paginated view
+  head -n 5 file.txt    → first 5 lines
+  tail -n 5 file.txt    → last 5 lines
+  tail -f file.log      → follow log in real-time
+
+SEARCH
+  grep "word" file.txt         → search text in file
+  grep -r "word" /dir/         → recursive search
+  find /path -name "*.txt"     → find files by name
+  find /path -type f -perm 644 → find by permissions
+
+TEXT PROCESSING
+  echo "text"           → print text
+  echo "text" >> file   → append to file
+  echo "text" > file    → overwrite file
+  wc -l file            → count lines
+  sort file             → sort lines
+  uniq file             → remove duplicate lines
+  cut -d: -f1 file      → cut field 1 using : delimiter
+
+PROCESS MANAGEMENT
+  ps aux                → list all processes
+  top / htop            → real-time process monitor
+  kill PID              → kill process by ID
+  kill -9 PID           → force kill
+  jobs                  → list background jobs
+  & (at end of cmd)     → run in background
+  nohup cmd &           → run immune to hangup
+
+DISK & MEMORY
+  df -h                 → disk space usage (human-readable)
+  du -sh /dir           → directory size
+  free -h               → RAM usage
+
+----------------------------------------------------------------
+3. FILE PERMISSIONS
+----------------------------------------------------------------
+Format: [type][owner][group][others]
+Example: -rwxr-xr-- 
+  - = file (d = directory)
+  rwx = read(4) write(2) execute(1)
+
+Numeric (Octal) notation:
+  7 = rwx    6 = rw-    5 = r-x    4 = r--
+  3 = -wx    2 = -w-    1 = --x    0 = ---
+
+COMMANDS:
+  chmod 755 file        → owner=rwx, group=r-x, others=r-x
+  chmod u+x file        → add execute to owner
+  chmod g-w file        → remove write from group
+  chmod o=r file        → set others to read-only
+  chown user:group file → change ownership
+  chown -R user /dir    → recursive ownership change
+
+EXAM TIP - Permission Table:
+  Selected   = divisible by 3 files (doc3, doc6, img9...)
+  Not Selected = rest
+
+  docs folder:
+    Owner  Selected=rwx(7)  Not-Selected=rw(6)
+    Group  Selected=x(1)    Not-Selected=-(0)
+    Public Selected=rw(6)   Not-Selected=r(4)
+    → Selected = 716, Not-Selected = 604
+
+  images folder:
+    Owner  Selected=rw(6)   Not-Selected=r(4)
+    Group  Selected=r(4)    Not-Selected=w(2)
+    Public Selected=x(1)    Not-Selected=-(0)
+    → Selected = 641, Not-Selected = 420
+
+----------------------------------------------------------------
+4. LINUX ADMINISTRATION
+----------------------------------------------------------------
+
+USER MANAGEMENT
+  useradd username          → create user
+  passwd username           → set password
+  usermod -aG group user    → add user to group
+  userdel -r username       → delete user + home dir
+  whoami                    → current user
+  id                        → user ID and groups
+  su - username             → switch user
+  sudo command              → run as root
+  cat /etc/passwd           → list users
+  cat /etc/group            → list groups
+
+SERVICE MANAGEMENT (systemd)
+  systemctl start service     → start service
+  systemctl stop service      → stop service
+  systemctl restart service   → restart
+  systemctl enable service    → start on boot
+  systemctl disable service   → don't start on boot
+  systemctl status service    → check status
+  journalctl -u service       → view service logs
+
+CRON JOBS (Scheduled Tasks)
+  crontab -e    → edit cron jobs
+  crontab -l    → list cron jobs
+  Format: MIN HOUR DAY MONTH WEEKDAY command
+  Example: 0 2 * * * /backup.sh   → run at 2 AM daily
+
+----------------------------------------------------------------
+5. ENVIRONMENT VARIABLES
+----------------------------------------------------------------
+  echo $HOME          → print HOME variable
+  echo $PATH          → print PATH
+  export VAR=value    → set env variable for session
+  env                 → list all env variables
+  printenv VAR        → print specific variable
+
+Permanent env variables:
+  ~/.bashrc           → user-specific (runs on new shell)
+  ~/.bash_profile     → user-specific (runs on login)
+  /etc/environment    → system-wide
+
+Add to ~/.bashrc:
+  export JAVA_HOME=/usr/lib/jvm/java-11
+  source ~/.bashrc    → reload without restarting
+
+----------------------------------------------------------------
+6. NETWORKING
+----------------------------------------------------------------
+  ip addr / ifconfig        → show IP addresses
+  ip route                  → show routing table
+  ping host                 → test connectivity
+  curl -I https://site.com  → HTTP headers
+  wget url                  → download file
+  netstat -tuln             → open ports
+  ss -tuln                  → modern netstat
+  nslookup domain           → DNS lookup
+  traceroute host           → trace network path
+  ssh user@host             → remote login
+  scp file user@host:/path  → secure copy file
+  
+Firewall:
+  ufw status                → check firewall
+  ufw allow 22/tcp          → allow SSH
+  ufw enable                → enable firewall
+
+----------------------------------------------------------------
+7. RPM AND YUM (RHEL/CentOS) & APT (Ubuntu/Debian)
+----------------------------------------------------------------
+
+YUM (RHEL/CentOS):
+  yum install pkg      → install package
+  yum remove pkg       → remove
+  yum update           → update all
+  yum list installed   → list installed packages
+  yum search keyword   → search packages
+
+APT (Ubuntu/Debian):
+  apt update           → refresh package list
+  apt install pkg      → install
+  apt remove pkg       → remove
+  apt upgrade          → upgrade all packages
+  apt list --installed → list installed
+
+RPM (low-level):
+  rpm -ivh pkg.rpm     → install RPM file
+  rpm -e pkg           → remove
+  rpm -qa              → list all installed RPMs
+  rpm -qi pkg          → package info
+
+----------------------------------------------------------------
+8. LINUX SERVER INSTALLATION BASICS
+----------------------------------------------------------------
+Key concepts:
+- Partitioning: /boot, / (root), /home, swap
+- Swap = virtual memory (typically 2x RAM for ≤8GB)
+- Boot loader = GRUB2
+- Runlevels / Targets:
+    0 = poweroff
+    1 = rescue (single user)
+    3 = multi-user (no GUI)
+    5 = graphical (with GUI)
+    6 = reboot
+  systemctl get-default         → current target
+  systemctl set-default multi-user.target
+
+EXAM QUICK REFERENCE - Common Commands:
+  chmod 755 file    chown user file    useradd name
+  systemctl start nginx    crontab -e    export VAR=val
+  find / -name "*.log"    grep -r "error" /var/log/
+================================================================
+END OF TOPIC 1
+================================================================

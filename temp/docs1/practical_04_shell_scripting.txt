@@ -1,0 +1,330 @@
+================================================================
+PRACTICAL REFERENCE: SHELL SCRIPTING (BASH)
+================================================================
+Covers: bash scripts for DevOps automation, loops, conditions
+================================================================
+
+----------------------------------------------------------------
+1. SCRIPT STRUCTURE & BASICS
+----------------------------------------------------------------
+
+#!/bin/bash
+# ↑ shebang line - ALWAYS first line, tells OS to use bash
+
+# This is a comment
+
+# Make script executable:
+# chmod +x script.sh
+
+# Run script:
+# ./script.sh
+# bash script.sh
+
+----------------------------------------------------------------
+2. VARIABLES
+----------------------------------------------------------------
+
+#!/bin/bash
+
+# Assign (NO spaces around =)
+NAME="Kaustuv"
+AGE=20
+PI=3.14
+
+# Use variable (prefix with $)
+echo "Hello $NAME"
+echo "Age is ${AGE}"     # curly braces for clarity
+
+# Command substitution (run command, store result)
+TODAY=$(date +%Y-%m-%d)
+FILES=$(ls /tmp/*.txt)
+COUNT=$(ls | wc -l)
+
+echo "Today is $TODAY"
+
+# Read-only variable
+readonly MAX_RETRY=3
+
+# Unset variable
+unset NAME
+
+# Special variables:
+$0    # script name
+$1    # first argument ($2, $3... for more)
+$@    # all arguments as separate words
+$#    # number of arguments
+$?    # exit code of last command (0=success, non-zero=fail)
+$$    # PID of current script
+$!    # PID of last background process
+
+----------------------------------------------------------------
+3. CONDITIONS (if/elif/else)
+----------------------------------------------------------------
+
+#!/bin/bash
+
+# Basic if
+if [ condition ]; then
+  commands
+elif [ other_condition ]; then
+  commands
+else
+  commands
+fi
+
+# ── STRING COMPARISONS ────────────────────────────────────────
+NAME="devops"
+if [ "$NAME" == "devops" ]; then echo "Match"; fi
+if [ "$NAME" != "linux" ]; then echo "Not linux"; fi
+if [ -z "$NAME" ]; then echo "Empty string"; fi     # -z = is empty
+if [ -n "$NAME" ]; then echo "Not empty"; fi        # -n = not empty
+
+# ── NUMBER COMPARISONS ────────────────────────────────────────
+NUM=10
+if [ $NUM -eq 10 ]; then echo "Equal"; fi           # -eq =
+if [ $NUM -ne 5 ];  then echo "Not equal"; fi       # -ne !=
+if [ $NUM -gt 5 ];  then echo "Greater than"; fi    # -gt >
+if [ $NUM -lt 20 ]; then echo "Less than"; fi       # -lt <
+if [ $NUM -ge 10 ]; then echo "Greater or equal"; fi  # -ge >=
+if [ $NUM -le 10 ]; then echo "Less or equal"; fi      # -le <=
+
+# ── FILE TESTS ────────────────────────────────────────────────
+if [ -f "/path/file.txt" ]; then echo "File exists"; fi
+if [ -d "/path/dir" ];      then echo "Directory exists"; fi
+if [ -e "/path/anything" ]; then echo "Path exists"; fi
+if [ -r "/path/file" ];     then echo "Readable"; fi
+if [ -w "/path/file" ];     then echo "Writable"; fi
+if [ -x "/path/file" ];     then echo "Executable"; fi
+if [ -s "/path/file" ];     then echo "Non-empty file"; fi
+
+# ── LOGICAL OPERATORS ────────────────────────────────────────
+if [ $A -gt 5 ] && [ $B -lt 10 ]; then echo "Both true"; fi
+if [ $A -gt 5 ] || [ $B -lt 10 ]; then echo "Either true"; fi
+if ! [ -f "file.txt" ]; then echo "File does not exist"; fi
+
+# Modern syntax (double brackets - bash only)
+if [[ "$NAME" == dev* ]]; then echo "Starts with dev"; fi
+if [[ $NUM > 5 && $NUM < 20 ]]; then echo "In range"; fi
+
+----------------------------------------------------------------
+4. LOOPS
+----------------------------------------------------------------
+
+# ── FOR LOOP ──────────────────────────────────────────────────
+
+# Loop over list
+for item in a b c d; do
+  echo "$item"
+done
+
+# Loop over range
+for i in {1..10}; do
+  echo "Number: $i"
+done
+
+# C-style for loop
+for ((i=1; i<=10; i++)); do
+  echo "i = $i"
+done
+
+# Loop over files
+for file in /tmp/*.txt; do
+  echo "Processing: $file"
+done
+
+# Loop over command output
+for user in $(cat /etc/passwd | cut -d: -f1); do
+  echo "User: $user"
+done
+
+# ── EXAM TASK: Create files + set permissions ────────────────
+# Create doc1.txt to doc15.txt
+for i in {1..15}; do
+  touch /home/ubuntu/workspace/docs/doc$i.txt
+done
+
+# Create img1.txt to img25.txt
+for i in {1..25}; do
+  touch /home/ubuntu/workspace/images/img$i.txt
+done
+
+# Set permissions based on divisibility by 3
+for i in {1..15}; do
+  if [ $((i % 3)) -eq 0 ]; then
+    chmod 716 /home/ubuntu/workspace/docs/doc$i.txt
+  else
+    chmod 604 /home/ubuntu/workspace/docs/doc$i.txt
+  fi
+done
+
+for i in {1..25}; do
+  if [ $((i % 3)) -eq 0 ]; then
+    chmod 641 /home/ubuntu/workspace/images/img$i.txt
+  else
+    chmod 420 /home/ubuntu/workspace/images/img$i.txt
+  fi
+done
+
+# ── WHILE LOOP ────────────────────────────────────────────────
+
+COUNT=0
+while [ $COUNT -lt 5 ]; do
+  echo "Count: $COUNT"
+  COUNT=$((COUNT + 1))
+done
+
+# Read file line by line
+while IFS= read -r line; do
+  echo "$line"
+done < /etc/hosts
+
+# Infinite loop with break
+while true; do
+  echo "Running..."
+  sleep 5
+  if [ some_condition ]; then break; fi
+done
+
+# ── UNTIL LOOP ───────────────────────────────────────────────
+# Opposite of while (runs UNTIL condition is true)
+until [ $COUNT -ge 5 ]; do
+  echo "Count: $COUNT"
+  COUNT=$((COUNT + 1))
+done
+
+----------------------------------------------------------------
+5. FUNCTIONS
+----------------------------------------------------------------
+
+#!/bin/bash
+
+# Define function
+greet() {
+  local NAME=$1      # local = variable only inside function
+  echo "Hello, $NAME!"
+}
+
+# Call function
+greet "Kaustuv"
+
+# Function with return value (only integers 0-255)
+is_even() {
+  if [ $(($1 % 2)) -eq 0 ]; then
+    return 0    # 0 = success/true in bash
+  else
+    return 1    # non-zero = failure/false
+  fi
+}
+
+is_even 4
+if [ $? -eq 0 ]; then echo "Even"; fi
+
+# Return strings via echo
+get_date() {
+  echo $(date +%Y-%m-%d)
+}
+TODAY=$(get_date)
+
+----------------------------------------------------------------
+6. INPUT / OUTPUT / ERROR HANDLING
+----------------------------------------------------------------
+
+# Read user input
+read -p "Enter name: " NAME
+read -s -p "Enter password: " PASS   # -s = silent (hide input)
+
+# Redirect output
+command > file.txt        # stdout to file (overwrite)
+command >> file.txt       # stdout to file (append)
+command 2> error.txt      # stderr to file
+command > out.txt 2>&1    # both stdout and stderr to file
+command &> combined.txt   # same as above
+
+# Redirect input
+command < input.txt       # feed file as stdin
+
+# Pipe
+cat file.txt | grep "error" | wc -l
+
+# Exit codes
+exit 0    # success
+exit 1    # generic error
+
+# Check last command status
+if [ $? -ne 0 ]; then
+  echo "Command failed!"
+  exit 1
+fi
+
+# set -e = exit script on any error
+# set -u = exit on unset variable
+# set -x = debug mode (print each command)
+#!/bin/bash
+set -euo pipefail   # good practice for robust scripts
+
+----------------------------------------------------------------
+7. PRACTICAL DEVOPS SCRIPTS
+----------------------------------------------------------------
+
+# ── SETUP PIPELINE SCRIPT (like setup_pipeline.sh in exam) ───
+#!/bin/bash
+set -e
+
+WORKSPACE="/home/ubuntu/workspace"
+STATUS_FILE="$WORKSPACE/setup_status.txt"
+
+mkdir -p "$WORKSPACE"
+echo "=== Pipeline Setup ===" > "$STATUS_FILE"
+echo "Timestamp: $(date)" >> "$STATUS_FILE"
+
+# Install dependencies
+apt-get update -y >> "$STATUS_FILE" 2>&1
+apt-get install -y git curl openjdk-11-jdk >> "$STATUS_FILE" 2>&1
+
+echo "Java version: $(java -version 2>&1)" >> "$STATUS_FILE"
+echo "Git version: $(git --version)" >> "$STATUS_FILE"
+echo "Setup complete: SUCCESS" >> "$STATUS_FILE"
+
+# ── HEALTH CHECK SCRIPT ──────────────────────────────────────
+#!/bin/bash
+URL="http://localhost:3000/health"
+MAX_RETRIES=5
+WAIT=10
+
+for i in $(seq 1 $MAX_RETRIES); do
+  HTTP_CODE=$(curl -o /dev/null -s -w "%{http_code}" "$URL")
+  if [ "$HTTP_CODE" == "200" ]; then
+    echo "Health check passed!"
+    exit 0
+  fi
+  echo "Attempt $i failed (HTTP $HTTP_CODE). Retrying in ${WAIT}s..."
+  sleep $WAIT
+done
+echo "Health check failed after $MAX_RETRIES attempts"
+exit 1
+
+# ── BACKUP SCRIPT ─────────────────────────────────────────────
+#!/bin/bash
+BACKUP_DIR="/backup/$(date +%Y-%m-%d)"
+SOURCE="/home/ubuntu/workspace"
+
+mkdir -p "$BACKUP_DIR"
+tar -czf "$BACKUP_DIR/workspace.tar.gz" "$SOURCE"
+echo "Backup created: $BACKUP_DIR/workspace.tar.gz"
+
+# Remove backups older than 7 days
+find /backup -name "*.tar.gz" -mtime +7 -delete
+
+# ── WAIT FOR SERVICE (CI usage) ───────────────────────────────
+#!/bin/bash
+# Trigger job and wait
+echo "Triggering build..."
+# ... trigger command here ...
+echo "Waiting 10 seconds for build to complete..."
+sleep 10
+echo "Saving logs..."
+# ... save logs here ...
+
+================================================================
+END: SHELL SCRIPTING
+================================================================

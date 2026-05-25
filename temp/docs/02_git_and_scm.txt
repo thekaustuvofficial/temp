@@ -1,0 +1,250 @@
+================================================================
+DEVOPS EXAM NOTES - TOPIC 2: SOURCE CODE MANAGEMENT & GIT
+================================================================
+
+----------------------------------------------------------------
+1. CENTRALIZED vs DISTRIBUTED SCM
+----------------------------------------------------------------
+
+SVN (Centralized):
+  - Single central repository
+  - You NEED network to commit
+  - One point of failure
+  - Simpler model, older
+  - History stored only on server
+
+Git (Distributed):
+  - Every developer has full copy of repo
+  - Commit locally, push later (works offline)
+  - No single point of failure
+  - Faster operations (local)
+  - Industry standard for DevOps
+
+KEY DIFFERENCE:
+  SVN commit → goes directly to central server
+  Git commit → goes to LOCAL repo → then push to remote
+
+----------------------------------------------------------------
+2. GIT INTERNALS
+----------------------------------------------------------------
+
+THREE STATES of a file:
+  Working Directory → Staging Area (Index) → Repository
+
+  Untracked/Modified  →  git add  →  Staged  →  git commit  →  Committed
+
+OBJECTS Git stores:
+  blob   = file content
+  tree   = directory snapshot
+  commit = snapshot + metadata (author, message, parent)
+  tag    = named reference to commit
+
+COMMIT structure:
+  - SHA-1 hash (40 chars, e.g. a1b2c3...)
+  - Points to parent commit
+  - Author, timestamp, message
+  - Tree snapshot of all files
+
+HEAD = pointer to current branch (or detached commit)
+Branch = lightweight pointer to a commit
+Remote = alias for remote repo URL (e.g. "origin")
+
+----------------------------------------------------------------
+3. CORE GIT COMMANDS
+----------------------------------------------------------------
+
+SETUP
+  git config --global user.name "Name"
+  git config --global user.email "email@x.com"
+  git config --list
+
+INIT & CLONE
+  git init                    → new local repo
+  git clone <url>             → clone remote repo
+  git clone <url> --branch dev → clone specific branch
+
+STATUS & HISTORY
+  git status                  → see changes
+  git log                     → commit history
+  git log --oneline           → compact history
+  git log --oneline --graph   → visual branch graph
+  git diff                    → unstaged changes
+  git diff --staged           → staged changes
+
+ADD & COMMIT
+  git add file.txt            → stage specific file
+  git add .                   → stage all changes
+  git commit -m "message"     → commit staged
+  git commit -am "message"    → stage tracked + commit
+
+BRANCHES
+  git branch                  → list branches
+  git branch feature-x        → create branch
+  git checkout feature-x      → switch branch
+  git checkout -b feature-x   → create + switch
+  git switch -c feature-x     → modern syntax
+  git branch -d branch        → delete (safe)
+  git branch -D branch        → force delete
+
+MERGE
+  git merge feature-x         → merge into current branch
+  git merge --no-ff feature-x → always create merge commit
+  git merge --squash feature-x → squash all into one commit
+
+REBASE
+  git rebase main             → reapply commits on top of main
+  git rebase -i HEAD~3        → interactive rebase (last 3 commits)
+
+  Interactive rebase options:
+    pick   = keep commit as-is
+    squash = merge into previous commit
+    fixup  = like squash but discard message
+    reword = keep commit but edit message
+    drop   = delete commit
+
+REMOTE
+  git remote -v               → list remotes
+  git remote add origin <url> → add remote
+  git push origin branch      → push branch
+  git pull origin branch      → fetch + merge
+  git fetch origin            → fetch (don't merge)
+
+UNDO / RESET
+  git restore file            → discard working dir changes
+  git restore --staged file   → unstage file
+  git reset HEAD~1            → undo last commit (keep changes staged)
+  git reset --soft HEAD~1     → undo commit, keep changes staged
+  git reset --hard HEAD~1     → undo commit, DISCARD changes
+  git revert <hash>           → create new commit that undoes a commit
+  git stash                   → temporarily save uncommitted changes
+  git stash pop               → restore stashed changes
+
+TAGS
+  git tag v1.0                → lightweight tag
+  git tag -a v1.0 -m "msg"   → annotated tag
+  git push origin --tags      → push all tags
+
+----------------------------------------------------------------
+4. BRANCHING STRATEGIES
+----------------------------------------------------------------
+
+GITFLOW:
+  Branches:
+    main        → production-ready code only
+    develop     → integration branch for features
+    feature/*   → new features (branch from develop)
+    release/*   → prepare for release (from develop)
+    hotfix/*    → urgent fixes (from main)
+  
+  Flow:
+    develop → feature/login → merge back to develop
+    develop → release/1.0  → merge to main + develop
+    main    → hotfix/crash → merge to main + develop
+
+FEATURE BRANCHING:
+  - One branch per feature
+  - Branch from main/develop
+  - Merge via PR after review
+  - Simpler than GitFlow
+  - Good for smaller teams
+
+TRUNK-BASED DEVELOPMENT:
+  - Everyone commits to main/trunk frequently (daily)
+  - Short-lived branches only (< 1-2 days)
+  - Uses feature flags to hide incomplete work
+  - Requires strong CI/CD
+  - Reduces merge conflicts (smaller, frequent merges)
+  - Google, Facebook use this
+
+COMPARISON:
+  GitFlow        → structured, good for versioned releases
+  Feature Branch → balanced, most common
+  Trunk-Based    → fast, CI/CD-heavy, modern approach
+
+----------------------------------------------------------------
+5. PULL REQUESTS, CODE REVIEWS & MERGE APPROVALS
+----------------------------------------------------------------
+
+PULL REQUEST (PR) flow:
+  1. Developer pushes feature branch
+  2. Opens PR on GitHub/GitLab
+  3. Reviewers get notified
+  4. Review: comment, request changes, approve
+  5. CI checks run (tests, lint, build)
+  6. Merge after approvals + passing checks
+  7. Branch deleted after merge
+
+CODE REVIEW best practices:
+  - Check logic, not just syntax
+  - Look for security issues
+  - Ensure tests are included
+  - Comment constructively
+
+MERGE STRATEGIES:
+  Merge commit  → preserves full history, creates merge commit
+  Squash merge  → combines all PR commits into one
+  Rebase merge  → replays commits on top, linear history
+
+BRANCH PROTECTION RULES (GitHub):
+  - Require pull request before merging
+  - Require N approvals
+  - Require status checks to pass
+  - No force push to protected branch
+
+----------------------------------------------------------------
+6. WORKING WITH REPOS - PRACTICAL COMMANDS
+----------------------------------------------------------------
+
+CREATE REPO & FIRST PUSH:
+  git init
+  git add .
+  git commit -m "Initial commit"
+  git remote add origin https://github.com/user/repo.git
+  git push -u origin main
+
+RESOLVE MERGE CONFLICT:
+  1. git merge feature-branch  → conflict occurs
+  2. Open conflicted file, look for:
+     <<<<<<< HEAD
+     your change
+     =======
+     their change
+     >>>>>>> feature-branch
+  3. Edit file to keep correct version (remove markers)
+  4. git add conflicted-file
+  5. git commit   → completes merge
+
+SQUASH COMMITS (interactive rebase):
+  git rebase -i HEAD~3
+  → In editor: change 'pick' to 'squash' for commits to merge
+  → Edit combined commit message
+  → Save and close
+
+CHERRY-PICK (apply specific commit to another branch):
+  git cherry-pick <commit-hash>
+
+EXAM SCENARIO - Sample Q3 walkthrough:
+  git checkout -b release-cleanup          # Task 1
+  echo "Added documentation" >> README.md
+  git add README.md
+  git commit -m "Add project docs"         # Commit 1
+  echo "Temporary configs" > config.txt
+  git add config.txt
+  git commit -m "Add temporary configuration"  # Commit 2
+  echo "Updated examples" >> README.md
+  git add README.md
+  git commit -m "Improve documentation examples"  # Commit 3
+  
+  # Squash Commit 1 + Commit 3 (not contiguous → need interactive rebase)
+  git rebase -i HEAD~3
+  # Mark: pick commit1, squash commit3, pick commit2
+  # (reorder in editor if needed)
+  # New message: "Documentation updates"
+  
+  # Revert commit 2
+  git revert HEAD   # or git revert <hash of commit2>
+  # Message: Revert "Add temporary configuration"
+
+================================================================
+END OF TOPIC 2
+================================================================

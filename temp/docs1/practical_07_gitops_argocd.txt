@@ -1,0 +1,348 @@
+================================================================
+PRACTICAL REFERENCE: GITOPS & ARGOCD
+================================================================
+Covers: GitOps pipeline, ArgoCD setup, Kubernetes manifests
+================================================================
+
+----------------------------------------------------------------
+1. GITOPS PIPELINE - FULL FLOW
+----------------------------------------------------------------
+
+REPOSITORIES (GitOps uses 2 repos):
+  app-repo/         → source code + Dockerfile
+  manifest-repo/    → Kubernetes YAML files (the "desired state")
+
+FLOW:
+  1. Dev pushes code to app-repo (feature branch → PR → main)
+  2. CI (GitHub Actions) runs: tests → build → Docker image
+  3. CI pushes image to registry with commit SHA tag
+  4. CI updates image tag in manifest-repo automatically
+  5. ArgoCD watches manifest-repo, detects change
+  6. ArgoCD applies new manifests to Kubernetes cluster
+  7. App is updated — NO ONE touched the cluster manually
+
+WHY 2 REPOS:
+  - Separation of concerns (code vs infra)
+  - Different permissions (app devs vs ops team)
+  - Audit trail for infra changes
+  - Can rollback infra independently of app code
+
+----------------------------------------------------------------
+2. CI PIPELINE: UPDATE IMAGE TAG IN MANIFEST REPO
+----------------------------------------------------------------
+
+# .github/workflows/ci.yml (in app-repo)
+
+name: CI - Build and Update Manifests
+
+on:
+  push:
+    branches: [main]
+
+jobs:
+  build-and-update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3
+
+      - name: Build Docker image
+        run: |
+          docker build -t myuser/myapp:${{ github.sha }} .
+          docker push myuser/myapp:${{ github.sha }}
+
+      - name: Update manifest repo with new image tag
+        run: |
+          # Clone the manifest repo
+          git clone https://x-access-token:${{ secrets.MANIFEST_REPO_TOKEN }}@github.com/myuser/manifest-repo.git
+
+          cd manifest-repo
+
+          # Update the image tag in deployment.yaml
+          sed -i "s|image: myuser/myapp:.*|image: myuser/myapp:${{ github.sha }}|g" \
+            k8s/deployment.yaml
+
+          # Commit and push
+          git config user.email "ci@mycompany.com"
+          git config user.name "CI Bot"
+          git add k8s/deployment.yaml
+          git commit -m "Update image tag to ${{ github.sha }}"
+          git push origin main
+
+----------------------------------------------------------------
+3. KUBERNETES MANIFESTS (manifest-repo structure)
+----------------------------------------------------------------
+
+manifest-repo/
+├── k8s/
+│   ├── deployment.yaml
+│   ├── service.yaml
+│   ├── configmap.yaml
+│   └── ingress.yaml
+├── overlays/
+│   ├── dev/
+│   │   └── kustomization.yaml
+│   └── prod/
+│       └── kustomization.yaml
+└── README.md
+
+# ── deployment.yaml ──────────────────────────────────────────
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: myapp
+  namespace: default
+  labels:
+    app: myapp
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: myapp
+  template:
+    metadata:
+      labels:
+        app: myapp
+    spec:
+      containers:
+        - name: myapp
+          image: myuser/myapp:abc1234    # ← CI updates this tag
+          ports:
+            - containerPort: 3000
+          env:
+            - name: NODE_ENV
+              value: production
+            - name: DB_URL
+              valueFrom:
+                secretKeyRef:
+                  name: app-secrets
+                  key: db-url
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+            limits:
+              cpu: "500m"
+              memory: "512Mi"
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 3000
+            initialDelaySeconds: 10
+            periodSeconds: 5
+
+# ── service.yaml ─────────────────────────────────────────────
+
+apiVersion: v1
+kind: Service
+metadata:
+  name: myapp-service
+  namespace: default
+spec:
+  selector:
+    app: myapp          # selects pods with label app=myapp
+  ports:
+    - protocol: TCP
+      port: 80          # service port
+      targetPort: 3000  # container port
+  type: ClusterIP       # ClusterIP | NodePort | LoadBalancer
+
+# ── configmap.yaml ───────────────────────────────────────────
+
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: app-config
+data:
+  LOG_LEVEL: "info"
+  MAX_CONNECTIONS: "100"
+  FEATURE_FLAG_SEARCH: "true"
+
+# ── ingress.yaml ─────────────────────────────────────────────
+
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: myapp-ingress
+  annotations:
+    nginx.ingress.kubernetes.io/rewrite-target: /
+spec:
+  rules:
+    - host: myapp.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: myapp-service
+                port:
+                  number: 80
+
+----------------------------------------------------------------
+4. ARGOCD - SETUP AND CONFIGURATION
+----------------------------------------------------------------
+
+# Install ArgoCD in Kubernetes
+kubectl create namespace argocd
+kubectl apply -n argocd \
+  -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml
+
+# Wait for pods to be ready
+kubectl wait --for=condition=ready pod -l app.kubernetes.io/name=argocd-server \
+  -n argocd --timeout=300s
+
+# Access ArgoCD UI (port-forward)
+kubectl port-forward svc/argocd-server -n argocd 8080:443
+
+# Get initial admin password
+kubectl get secret argocd-initial-admin-secret -n argocd \
+  -o jsonpath="{.data.password}" | base64 -d
+
+# Login via CLI
+argocd login localhost:8080 \
+  --username admin \
+  --password <password> \
+  --insecure
+
+----------------------------------------------------------------
+5. ARGOCD APPLICATION MANIFEST
+----------------------------------------------------------------
+
+# File: argocd-app.yaml
+# Apply with: kubectl apply -f argocd-app.yaml
+
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: myapp
+  namespace: argocd
+spec:
+  project: default
+
+  source:
+    repoURL: https://github.com/myuser/manifest-repo.git
+    targetRevision: HEAD     # track latest commit on default branch
+    path: k8s/               # folder with manifests inside repo
+
+  destination:
+    server: https://kubernetes.default.svc   # current cluster
+    namespace: default
+
+  syncPolicy:
+    automated:
+      prune: true       # delete resources removed from Git
+      selfHeal: true    # revert manual cluster changes
+    syncOptions:
+      - CreateNamespace=true
+
+# ── ARGOCD CLI COMMANDS ──────────────────────────────────────
+
+argocd app list                          # list all apps
+argocd app get myapp                     # app status
+argocd app sync myapp                    # manual sync now
+argocd app diff myapp                    # show diff: Git vs cluster
+argocd app history myapp                 # deployment history
+argocd app rollback myapp <revision-id>  # rollback to revision
+argocd app delete myapp                  # delete app
+
+----------------------------------------------------------------
+6. GITOPS ROLLBACK - HOW TO
+----------------------------------------------------------------
+
+METHOD 1: Git revert (preferred)
+  # In manifest-repo:
+  git log --oneline k8s/deployment.yaml
+  git revert <bad-commit-hash>
+  git push origin main
+  # ArgoCD detects change → auto-deploys reverted manifest
+
+METHOD 2: ArgoCD UI rollback
+  # In ArgoCD dashboard:
+  # App → History → select previous version → Rollback
+
+METHOD 3: ArgoCD CLI rollback
+  argocd app history myapp
+  argocd app rollback myapp <REVISION>
+
+WHY GIT REVERT is better:
+  - Keeps audit trail (you see who reverted, when, why)
+  - Other tools watching the repo stay in sync
+  - Follows GitOps principle: Git is source of truth
+
+----------------------------------------------------------------
+7. DRIFT DETECTION IN GITOPS
+----------------------------------------------------------------
+
+DRIFT = actual cluster state ≠ desired state (Git)
+
+How drift happens:
+  - Someone runs kubectl apply manually
+  - Someone edits resource in Kubernetes dashboard
+  - Partial network failure during sync
+
+ArgoCD handles drift:
+  - Continuously compares cluster state vs Git
+  - Shows "OutOfSync" in dashboard if drift detected
+  - selfHeal: true → auto-corrects drift immediately
+  - selfHeal: false → just alerts, manual intervention
+
+----------------------------------------------------------------
+8. SONARQUBE CONFIGURATION
+----------------------------------------------------------------
+
+# sonar-project.properties (in app-repo root)
+
+sonar.projectKey=myapp
+sonar.projectName=My App
+sonar.projectVersion=1.0
+
+sonar.sources=src
+sonar.tests=tests
+sonar.language=js
+
+sonar.javascript.lcov.reportPaths=coverage/lcov.info
+sonar.coverage.exclusions=**/*.test.js,**/*.spec.js
+
+sonar.host.url=http://localhost:9000
+# sonar.login set via env var or CI secret
+
+# Run scan:
+sonar-scanner
+
+# Docker-based scan (no install needed):
+docker run --rm \
+  -e SONAR_HOST_URL="http://sonarqube:9000" \
+  -e SONAR_SCANNER_OPTS="-Dsonar.projectKey=myapp" \
+  -v "$(pwd):/usr/src" \
+  sonarsource/sonar-scanner-cli
+
+----------------------------------------------------------------
+9. COMPLETE GITOPS ARCHITECTURE DIAGRAM (text)
+----------------------------------------------------------------
+
+Developer
+  │
+  ▼ git push
+App Repo (GitHub)
+  │
+  ▼ webhook triggers
+GitHub Actions (CI)
+  ├── Run tests
+  ├── Build Docker image
+  ├── Push image → Docker Hub
+  └── Update image tag in Manifest Repo
+         │
+Manifest Repo (GitHub)   ←─── ArgoCD watches this
+  │                                    │
+  │ change detected                    │ pull
+  ▼                                    ▼
+ArgoCD compares Git ←──────── Kubernetes Cluster
+  │
+  ├── Diff found → apply new manifests
+  ├── Drift detected → self-heal (revert manual change)
+  └── Sync complete → cluster matches Git ✓
+
+================================================================
+END: GITOPS & ARGOCD
+================================================================

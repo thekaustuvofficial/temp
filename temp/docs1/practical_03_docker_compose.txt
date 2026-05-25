@@ -1,0 +1,298 @@
+================================================================
+PRACTICAL REFERENCE: DOCKER COMPOSE
+================================================================
+Covers: docker-compose.yml syntax, multi-service setups
+================================================================
+
+----------------------------------------------------------------
+1. DOCKER COMPOSE - WHAT AND WHY
+----------------------------------------------------------------
+Problem: Running multi-container apps with docker run is tedious.
+Solution: docker-compose.yml defines ALL services in one file.
+
+docker compose up    → start everything
+docker compose down  → stop and remove everything
+
+Compose handles:
+  - Networking between containers (automatic)
+  - Volume mounts
+  - Startup order (depends_on)
+  - Environment variables
+  - Port mapping
+
+----------------------------------------------------------------
+2. FULL SYNTAX REFERENCE
+----------------------------------------------------------------
+
+version: '3.9'   # compose file version (use 3.8+ for modern features)
+
+services:
+  service-name:
+    image: nginx:alpine          # use existing image
+    build: ./dir                 # OR build from Dockerfile in ./dir
+    build:
+      context: ./app             # build context directory
+      dockerfile: Dockerfile.prod  # custom Dockerfile name
+    container_name: my-nginx     # fixed name (avoid in production)
+    ports:
+      - "8080:80"                # host:container
+    environment:
+      - NODE_ENV=production
+      - DB_HOST=database         # use service name as hostname
+    env_file:
+      - .env                     # load from .env file
+    volumes:
+      - ./data:/app/data         # bind mount (host:container)
+      - myvolume:/var/lib/mysql  # named volume
+    depends_on:
+      - database                 # start database before this
+    networks:
+      - frontend
+      - backend
+    restart: always              # always | on-failure | unless-stopped | no
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    command: ["node", "server.js"]  # override CMD
+    entrypoint: ["sh", "-c"]        # override ENTRYPOINT
+
+volumes:
+  myvolume:           # named volume (Docker manages it)
+
+networks:
+  frontend:
+  backend:
+
+----------------------------------------------------------------
+3. WEB APP + DATABASE (Most Common Setup)
+----------------------------------------------------------------
+
+version: '3.9'
+
+services:
+
+  app:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      - DB_HOST=database
+      - DB_PORT=5432
+      - DB_NAME=mydb
+      - DB_USER=admin
+      - DB_PASS=secret
+    depends_on:
+      - database
+    restart: on-failure
+    networks:
+      - app-network
+
+  database:
+    image: postgres:15-alpine
+    environment:
+      - POSTGRES_DB=mydb
+      - POSTGRES_USER=admin
+      - POSTGRES_PASSWORD=secret
+    volumes:
+      - pgdata:/var/lib/postgresql/data   # persist DB data
+    ports:
+      - "5432:5432"    # expose for local debugging (optional)
+    networks:
+      - app-network
+
+volumes:
+  pgdata:
+
+networks:
+  app-network:
+    driver: bridge
+
+----------------------------------------------------------------
+4. FULL STACK: REACT + NODE API + POSTGRES + NGINX
+----------------------------------------------------------------
+
+version: '3.9'
+
+services:
+
+  nginx:
+    image: nginx:alpine
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - frontend
+      - backend
+    networks:
+      - frontend-net
+
+  frontend:
+    build:
+      context: ./frontend
+    expose:
+      - "3000"
+    networks:
+      - frontend-net
+
+  backend:
+    build:
+      context: ./backend
+    expose:
+      - "5000"
+    environment:
+      - DATABASE_URL=postgresql://admin:secret@db:5432/mydb
+      - JWT_SECRET=${JWT_SECRET}    # from .env file
+    depends_on:
+      db:
+        condition: service_healthy  # wait for health check to pass
+    networks:
+      - frontend-net
+      - backend-net
+
+  db:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_DB: mydb
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: secret
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U admin -d mydb"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - backend-net
+
+volumes:
+  pgdata:
+
+networks:
+  frontend-net:
+  backend-net:
+
+----------------------------------------------------------------
+5. DOCKER COMPOSE WITH REDIS CACHE
+----------------------------------------------------------------
+
+version: '3.9'
+
+services:
+
+  app:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      - REDIS_URL=redis://cache:6379
+      - DB_URL=mongodb://db:27017/mydb
+    depends_on:
+      - cache
+      - db
+
+  cache:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    command: redis-server --appendonly yes   # enable persistence
+
+  db:
+    image: mongo:6
+    volumes:
+      - mongo-data:/data/db
+    environment:
+      MONGO_INITDB_DATABASE: mydb
+
+volumes:
+  redis-data:
+  mongo-data:
+
+----------------------------------------------------------------
+6. DOCKER COMPOSE CLI COMMANDS (exam-ready)
+----------------------------------------------------------------
+
+STARTING / STOPPING:
+  docker compose up                    # start (foreground)
+  docker compose up -d                 # start (detached/background)
+  docker compose up --build            # rebuild images then start
+  docker compose up -d --scale app=3  # run 3 replicas of app
+  docker compose down                  # stop + remove containers
+  docker compose down -v               # also remove volumes
+  docker compose stop                  # stop (don't remove)
+  docker compose start                 # start stopped services
+  docker compose restart app           # restart single service
+
+VIEWING:
+  docker compose ps                    # list services + status
+  docker compose logs                  # all logs
+  docker compose logs app              # logs for one service
+  docker compose logs -f app           # follow logs
+  docker compose top                   # running processes
+
+EXEC / RUN:
+  docker compose exec app bash         # shell into running service
+  docker compose run app npm test      # one-off command in new container
+
+BUILD:
+  docker compose build                 # build all services
+  docker compose build app             # build specific service
+  docker compose pull                  # pull all base images
+
+CONFIG:
+  docker compose config                # validate + print merged config
+
+----------------------------------------------------------------
+7. ENVIRONMENT VARIABLES IN COMPOSE
+----------------------------------------------------------------
+
+METHOD 1 - .env file (auto-loaded from same directory):
+  # .env
+  DB_PASSWORD=supersecret
+  JWT_SECRET=myjwtsecret
+  
+  # docker-compose.yml
+  environment:
+    - DB_PASSWORD=${DB_PASSWORD}
+
+METHOD 2 - env_file directive:
+  env_file:
+    - .env
+    - .env.production    # layered env files
+
+METHOD 3 - Inline:
+  environment:
+    NODE_ENV: production
+    PORT: 3000
+
+PRECEDENCE (highest to lowest):
+  1. docker compose run -e VAR=val
+  2. Shell environment variables
+  3. .env file
+  4. Dockerfile ENV
+
+----------------------------------------------------------------
+8. NETWORKING IN COMPOSE
+----------------------------------------------------------------
+
+- By default, all services share ONE network → can reach each other by SERVICE NAME
+- Service name = hostname inside the network
+  app connects to db → use hostname "db", not "localhost"
+
+CUSTOM NETWORKS:
+  - Isolate services (frontend can't directly talk to db)
+  - Use bridge driver for local dev
+  - Overlay driver for Docker Swarm (multi-host)
+
+HOST NETWORKING:
+  network_mode: "host"   # container uses host's network stack
+                         # no port mapping needed, less isolated
+
+================================================================
+END: DOCKER COMPOSE
+================================================================

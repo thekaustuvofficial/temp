@@ -1,0 +1,225 @@
+================================================================
+DEVOPS EXAM - QUICK REFERENCE & CHEAT SHEET
+================================================================
+For exam day: read this first. If time allows, read full notes.
+================================================================
+
+----------------------------------------------------------------
+SECTION A: LINUX ONE-LINERS (High Exam Frequency)
+----------------------------------------------------------------
+
+# Create 15 files at once
+touch docs/doc{1..15}.txt
+touch images/img{1..25}.txt
+
+# Set permissions for "selected" files (divisible by 3) in docs/
+# docs Selected  = 716, Not-Selected = 604
+for i in 3 6 9 12 15; do chmod 716 docs/doc$i.txt; done
+for i in 1 2 4 5 7 8 10 11 13 14; do chmod 604 docs/doc$i.txt; done
+
+# images Selected = 641, Not-Selected = 420
+for i in 3 6 9 12 15 18 21 24; do chmod 641 images/img$i.txt; done
+
+# Permission math:
+# rwx=7, rw=6, r-x=5, r=4, -wx=3, -w=2, --x=1, ---=0
+
+# docs  Selected:  Owner=rwx(7), Group=x(1), Public=rw(6)  → 716
+# docs  NotSelect: Owner=rw(6),  Group=-(0), Public=r(4)   → 604
+# imgs  Selected:  Owner=rw(6),  Group=r(4), Public=x(1)   → 641
+# imgs  NotSelect: Owner=r(4),   Group=w(2), Public=-(0)   → 420
+
+# Find all files divisible by 3 in a range programmatically:
+for i in $(seq 1 15); do
+  if [ $((i % 3)) -eq 0 ]; then
+    chmod 716 docs/doc$i.txt
+  else
+    chmod 604 docs/doc$i.txt
+  fi
+done
+
+----------------------------------------------------------------
+SECTION B: GIT COMMAND CHEATSHEET
+----------------------------------------------------------------
+
+# Full flow for Sample Q3
+git checkout -b release-cleanup              # create + switch branch
+
+echo "Added documentation" >> README.md
+git add README.md && git commit -m "Add project docs"
+
+echo "Temporary configs" > config.txt
+git add config.txt && git commit -m "Add temporary configuration"
+
+echo "Updated examples" >> README.md
+git add README.md && git commit -m "Improve documentation examples"
+
+# Squash commits 1 and 3 (with interactive rebase):
+# git log --oneline shows:
+#   abc123 Improve documentation examples   ← HEAD~0
+#   def456 Add temporary configuration      ← HEAD~1
+#   ghi789 Add project docs                 ← HEAD~2
+
+git rebase -i HEAD~3
+# In the editor that opens:
+#   pick ghi789 Add project docs
+#   squash abc123 Improve documentation examples
+#   pick def456 Add temporary configuration
+# → Save, then edit combined message to: "Documentation updates"
+
+# Revert commit 2 (Add temporary configuration):
+git revert <hash-of-commit2>
+# Default message: Revert "Add temporary configuration" ✓
+
+# Verify:
+git log --oneline
+# Should show:
+#   Revert "Add temporary configuration"
+#   Documentation updates
+
+----------------------------------------------------------------
+SECTION C: KEY CONCEPTS ONE-LINERS
+----------------------------------------------------------------
+
+GIT CONCEPTS:
+  HEAD           = pointer to current branch/commit
+  origin         = default name for remote repo
+  upstream       = original repo you forked from
+  fast-forward   = merge with no new merge commit (linear history)
+  detached HEAD  = HEAD points to commit, not a branch
+
+BRANCHING STRATEGIES:
+  GitFlow        = main+develop+feature+release+hotfix branches
+  Feature Branch = one branch per feature, merge via PR
+  Trunk-Based    = everyone commits to main, short-lived branches
+
+GIT RESET vs REVERT:
+  reset  = moves HEAD (rewrites history - dangerous on shared branches)
+  revert = adds new commit undoing changes (safe for shared branches)
+
+SONARQUBE:
+  Quality Gate = pass/fail threshold (must pass to merge)
+  Code Smell   = bad practice (not a bug, just messy)
+  Coverage     = % lines covered by tests
+  Reliability  = bugs | Security = vulnerabilities
+
+OPA:
+  Rego         = OPA's policy language
+  Input        = JSON data being evaluated
+  Policy       = Rego rules that say allow/deny
+  default allow = false → deny-by-default (more secure)
+
+GITOPS:
+  GitOps       = Git is single source of truth for infra
+  ArgoCD       = GitOps operator that watches Git and syncs to k8s
+  Reconcile    = make actual state match desired (Git) state
+  Drift        = when actual cluster state differs from Git
+
+SECRETS:
+  Never commit  = .env files, API keys, passwords, private keys
+  .gitignore    = exclude sensitive files
+  Pre-commit    = scan before commit (git-secrets, truffleHog)
+  Vault         = HashiCorp tool for centralized secrets
+
+SNYK:
+  Pre-commit    = scan dependencies/code before committing
+  CVSS          = vulnerability severity score (0-10)
+  Critical      = fix immediately | High = fix this sprint
+
+DORA METRICS (memorize all 4):
+  1. Deployment Frequency    → how often you deploy
+  2. Lead Time for Changes   → commit → production time
+  3. Mean Time to Restore    → recovery time after incident
+  4. Change Failure Rate     → % of deploys causing failures
+
+CI/CD:
+  CI = auto build + test on push
+  CD = auto deploy after CI passes
+  Pipeline stage = Build → Test → Scan → Deploy
+
+----------------------------------------------------------------
+SECTION D: COMMON EXAM TRAPS
+----------------------------------------------------------------
+
+1. git reset --hard = DESTROYS changes. Use carefully.
+   git revert = safe for shared branches (creates new commit)
+
+2. Squash + Rebase REWRITES HISTORY. Never on main/shared branches.
+
+3. chmod 716 ≠ chmod 761. Order = Owner | Group | Others.
+
+4. OPA default = deny (default allow = false) for security.
+
+5. GitOps pulls changes (agent watches Git).
+   Traditional CI/CD pushes deployments.
+
+6. Snyk scans DEPENDENCIES for vulnerabilities.
+   SonarQube scans YOUR CODE for quality issues.
+   Different tools, different purposes.
+
+7. .env files → ALWAYS in .gitignore. Never commit secrets.
+
+8. DORA = Deployment Frequency, Lead Time, MTTR, Change Failure Rate.
+   (NOT: test coverage, code quality, team size)
+
+9. Feature branch → merge to develop, NOT directly to main (GitFlow).
+
+10. git commit -am only stages TRACKED files.
+    git add . stages everything including new untracked files.
+
+----------------------------------------------------------------
+SECTION E: PERMISSION MATH REFERENCE
+----------------------------------------------------------------
+
+Binary → Octal conversion:
+  rwx = 111 = 7
+  rw- = 110 = 6
+  r-x = 101 = 5
+  r-- = 100 = 4
+  -wx = 011 = 3
+  -w- = 010 = 2
+  --x = 001 = 1
+  --- = 000 = 0
+
+Reading chmod 754:
+  7 = rwx (owner can read, write, execute)
+  5 = r-x (group can read, execute)
+  4 = r-- (others can only read)
+
+SETUID/SETGID/Sticky bit (advanced):
+  4755 = SUID (run as owner)
+  2755 = SGID (run as group)
+  1777 = Sticky (only owner can delete, e.g. /tmp)
+
+----------------------------------------------------------------
+SECTION F: ENVIRONMENT SETUP REFERENCE
+----------------------------------------------------------------
+
+Install tools (Ubuntu):
+  apt update && apt install -y git curl wget vim
+
+Git global config:
+  git config --global user.name "Your Name"
+  git config --global user.email "you@example.com"
+  git config --global init.defaultBranch main
+
+SSH key for GitHub:
+  ssh-keygen -t ed25519 -C "you@email.com"
+  cat ~/.ssh/id_ed25519.pub   # copy to GitHub settings
+
+Node.js install:
+  curl -fsSL https://deb.nodesource.com/setup_18.x | bash -
+  apt install -y nodejs
+
+Docker install:
+  curl -fsSL https://get.docker.com | bash
+
+Kubectl:
+  curl -LO "https://dl.k8s.io/release/$(curl -L -s https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl"
+  chmod +x kubectl && mv kubectl /usr/local/bin/
+
+================================================================
+GOOD LUCK KAUSTUV - YOU'VE GOT THIS!
+================================================================
+Read:  01 → Linux   02 → Git   03 → AI/GitOps   04 → Security
+Then:  This file (05) for quick revision before the exam
+================================================================

@@ -1,0 +1,236 @@
+================================================================
+PRACTICAL REFERENCE: DOCKERFILE
+================================================================
+Covers: Dockerfile syntax, multi-stage builds, best practices
+================================================================
+
+----------------------------------------------------------------
+1. DOCKERFILE BASICS - EVERY INSTRUCTION EXPLAINED
+----------------------------------------------------------------
+
+FROM        → base image (always first instruction)
+WORKDIR     → set working directory inside container
+COPY        → copy files from host into container
+ADD         → like COPY but can also extract tar, fetch URLs
+RUN         → execute command during IMAGE BUILD
+CMD         → default command when container STARTS (overridable)
+ENTRYPOINT  → fixed command, CMD becomes its arguments
+EXPOSE      → document which port the app listens on
+ENV         → set environment variable
+ARG         → build-time variable (not available at runtime)
+VOLUME      → mount point for persistent data
+USER        → switch to non-root user (security best practice)
+LABEL       → metadata (author, version, description)
+HEALTHCHECK → how Docker checks if container is healthy
+
+----------------------------------------------------------------
+2. NODE.JS APP - DOCKERFILE
+----------------------------------------------------------------
+
+# Use official Node.js LTS image
+FROM node:18-alpine
+
+# Set working directory
+WORKDIR /app
+
+# Copy package files first (cache optimization)
+COPY package*.json ./
+
+# Install dependencies
+RUN npm install --production
+
+# Copy rest of source code
+COPY . .
+
+# Expose app port
+EXPOSE 3000
+
+# Non-root user for security
+USER node
+
+# Start the application
+CMD ["node", "server.js"]
+
+----------------------------------------------------------------
+3. PYTHON APP - DOCKERFILE
+----------------------------------------------------------------
+
+FROM python:3.11-slim
+
+WORKDIR /app
+
+# Copy requirements first for layer caching
+COPY requirements.txt .
+
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY . .
+
+EXPOSE 5000
+
+USER nobody
+
+CMD ["python", "app.py"]
+
+----------------------------------------------------------------
+4. JAVA/SPRING BOOT - MULTI-STAGE BUILD
+----------------------------------------------------------------
+# Multi-stage = build in one image, run in smaller image
+# Final image has NO build tools → smaller + more secure
+
+# ── STAGE 1: BUILD ───────────────────────────────────────────
+FROM maven:3.9-eclipse-temurin-17 AS build
+
+WORKDIR /app
+
+COPY pom.xml .
+COPY src ./src
+
+# Build jar (skip tests for speed)
+RUN mvn clean package -DskipTests
+
+# ── STAGE 2: RUN ─────────────────────────────────────────────
+FROM eclipse-temurin:17-jre-alpine
+
+WORKDIR /app
+
+# Copy ONLY the built jar from stage 1
+COPY --from=build /app/target/*.jar app.jar
+
+EXPOSE 8080
+
+USER 1001
+
+ENTRYPOINT ["java", "-jar", "app.jar"]
+
+----------------------------------------------------------------
+5. NGINX STATIC SITE - MULTI-STAGE (React build)
+----------------------------------------------------------------
+
+# Stage 1: Build React app
+FROM node:18-alpine AS builder
+WORKDIR /app
+COPY package*.json ./
+RUN npm install
+COPY . .
+RUN npm run build
+
+# Stage 2: Serve with nginx
+FROM nginx:alpine
+COPY --from=builder /app/build /usr/share/nginx/html
+EXPOSE 80
+CMD ["nginx", "-g", "daemon off;"]
+
+----------------------------------------------------------------
+6. DOCKERFILE BEST PRACTICES
+----------------------------------------------------------------
+
+1. ORDER MATTERS FOR CACHING:
+   - Put things that change LESS at the top
+   - Put COPY . . as late as possible
+   - Example: COPY package.json first → RUN npm install → COPY . .
+   - Each RUN/COPY/ADD creates a new layer
+   - If a layer changes, ALL layers after it are rebuilt
+
+2. USE ALPINE BASE IMAGES:
+   node:18-alpine    → ~150MB vs node:18 → ~1GB
+   python:3.11-slim  → smaller than full python image
+
+3. COMBINE RUN COMMANDS:
+   # BAD (creates 3 layers):
+   RUN apt update
+   RUN apt install -y curl
+   RUN apt install -y git
+
+   # GOOD (1 layer):
+   RUN apt update && apt install -y curl git \
+       && rm -rf /var/lib/apt/lists/*
+
+4. NEVER RUN AS ROOT:
+   USER node       # for node apps
+   USER nobody     # generic non-root
+   USER 1001       # by UID
+
+5. USE .dockerignore (like .gitignore):
+   node_modules
+   .git
+   .env
+   *.log
+   dist/
+   coverage/
+
+6. HEALTHCHECK:
+   HEALTHCHECK --interval=30s --timeout=10s --retries=3 \
+     CMD curl -f http://localhost:3000/health || exit 1
+
+7. LABEL your images:
+   LABEL maintainer="kaustuv@email.com"
+   LABEL version="1.0"
+   LABEL description="My DevOps app"
+
+----------------------------------------------------------------
+7. DOCKER CLI COMMANDS (exam-ready)
+----------------------------------------------------------------
+
+BUILD:
+  docker build -t myapp:1.0 .           # build with tag
+  docker build -t myapp:1.0 -f Dockerfile.prod .   # custom Dockerfile
+  docker build --no-cache -t myapp .    # force fresh build
+
+RUN:
+  docker run myapp                      # run (foreground)
+  docker run -d myapp                   # detached (background)
+  docker run -d -p 8080:3000 myapp      # map host:container port
+  docker run -d --name mycontainer myapp  # named container
+  docker run -e DB_URL=postgres myapp   # pass env var
+  docker run -v /host/path:/app/data myapp  # mount volume
+
+MANAGE:
+  docker ps                             # running containers
+  docker ps -a                          # all containers
+  docker stop mycontainer
+  docker start mycontainer
+  docker rm mycontainer                 # remove stopped container
+  docker rm -f mycontainer              # force remove running container
+  docker logs mycontainer
+  docker logs -f mycontainer            # follow logs
+  docker exec -it mycontainer bash      # shell into container
+
+IMAGES:
+  docker images                         # list images
+  docker rmi myapp:1.0                  # remove image
+  docker pull nginx:alpine              # pull from registry
+  docker push myuser/myapp:1.0          # push to Docker Hub
+  docker tag myapp:1.0 myuser/myapp:1.0 # tag for registry
+
+CLEANUP:
+  docker system prune                   # remove unused everything
+  docker image prune                    # remove dangling images
+  docker volume prune                   # remove unused volumes
+
+INSPECT:
+  docker inspect mycontainer            # full metadata JSON
+  docker stats                          # live resource usage
+  docker top mycontainer                # running processes
+
+----------------------------------------------------------------
+8. ENTRYPOINT vs CMD - IMPORTANT DIFFERENCE
+----------------------------------------------------------------
+
+CMD:
+  - Default arguments, OVERRIDABLE at runtime
+  - docker run myapp sleep 5   → replaces CMD
+
+ENTRYPOINT:
+  - Fixed executable, NOT overridable (unless --entrypoint flag)
+  - CMD becomes arguments to ENTRYPOINT
+
+COMBO (most common pattern):
+  ENTRYPOINT ["java", "-jar"]
+  CMD ["app.jar"]
+  → runs: java -jar app.jar
+  → docker run myimage other.jar  → runs: java -jar other.jar
+
+================================================================
+END: DOCKERFILE
+================================================================
